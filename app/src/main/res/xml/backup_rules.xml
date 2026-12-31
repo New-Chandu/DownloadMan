@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="sharedpref" path="downloadman_settings.xml" />
+    <exclude domain="sharedpref" path="downloadman_crash.xml" />
+    <exclude domain="database" path="downloadman.db" />
+    <exclude domain="database" path="downloadman.db-wal" />
+    <exclude domain="database" path="downloadman.db-shm" />
+</full-backup-content>

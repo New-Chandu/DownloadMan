@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="addDownload"
+        android:shortcutLongLabel="@string/add_download"
+        android:shortcutShortLabel="@string/add_download">
+        <intent
+            android:action="com.chandyou.downloadman.action.SHORTCUT_ADD_DOWNLOAD"
+            android:targetClass="com.chandyou.downloadman.MainActivity"
+            android:targetPackage="com.chandyou.downloadman" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="browser"
+        android:shortcutLongLabel="@string/browser"
+        android:shortcutShortLabel="@string/browser">
+        <intent
+            android:action="com.chandyou.downloadman.action.SHORTCUT_OPEN_BROWSER"
+            android:targetClass="com.chandyou.downloadman.MainActivity"
+            android:targetPackage="com.chandyou.downloadman" />
+    </shortcut>
+</shortcuts>
