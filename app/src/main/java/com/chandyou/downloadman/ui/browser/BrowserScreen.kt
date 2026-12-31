@@ -1,12 +1,10 @@
 package com.chandyou.downloadman.ui.browser
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
@@ -128,7 +126,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.webkit.WebViewCompat
@@ -396,41 +393,6 @@ fun BrowserScreen(
     val tabHttpsUpgradeTargets = remember { mutableStateMapOf<String, Pair<String, String>>() }
     val tabHttpsWarnings = remember { mutableStateMapOf<String, Pair<String, String>>() }
     var pendingPermission by remember { mutableStateOf<PendingWebPermission?>(null) }
-    var runtimePermAction by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
-    val runtimePermLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { grants ->
-        val allGranted = grants.values.all { it }
-        runtimePermAction?.invoke(allGranted)
-        runtimePermAction = null
-    }
-
-    val ensureAndroidPermissionsFor: (List<SitePermissionType>, (Boolean) -> Unit) -> Unit = { types, done ->
-        val needed = ArrayList<String>()
-        if (SitePermissionType.CAMERA in types &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
-        ) {
-            needed.add(Manifest.permission.CAMERA)
-        }
-        if (SitePermissionType.MICROPHONE in types &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
-        ) {
-            needed.add(Manifest.permission.RECORD_AUDIO)
-        }
-        if (SitePermissionType.LOCATION in types &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
-        ) {
-            needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
-            needed.add(Manifest.permission.ACCESS_COARSE_LOCATION)
-        }
-        if (needed.isEmpty()) {
-            done(true)
-        } else {
-            runtimePermAction = done
-            runtimePermLauncher.launch(needed.toTypedArray())
-        }
-    }
     val videoOnlyExtraction by viewModel.videoOnlyExtraction.collectAsState()
     var activeWebView by remember { mutableStateOf<BrowserWebView?>(null) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
@@ -1067,8 +1029,6 @@ fun BrowserScreen(
                                 }
                                 val allowedResPairs = req.resources.orEmpty().mapNotNull { res ->
                                     when (res) {
-                                        PermissionRequest.RESOURCE_VIDEO_CAPTURE -> res to SitePermissionType.CAMERA
-                                        PermissionRequest.RESOURCE_AUDIO_CAPTURE -> res to SitePermissionType.MICROPHONE
                                         PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID -> res to SitePermissionType.PROTECTED_MEDIA
                                         else -> null
                                     }
@@ -1085,9 +1045,7 @@ fun BrowserScreen(
                                             runCatching { req.deny() }
                                         }
                                         decisions.all { it.second == SitePermissionDecision.ALLOW } -> {
-                                            ensureAndroidPermissionsFor(mapped) { ok ->
-                                                if (ok) runCatching { req.grant(grantableResources) } else runCatching { req.deny() }
-                                            }
+                                            runCatching { req.grant(grantableResources) }
                                         }
                                         else -> {
                                             pendingPermission = PendingWebPermission(
@@ -1100,27 +1058,7 @@ fun BrowserScreen(
                                 }
                             },
                             onGeoPermissionRequest = { origin, cb ->
-                                val reqHost = AdblockEngine.extractHost(origin)
-                                if (reqHost.isBlank()) {
-                                    cb.invoke(origin, false, false)
-                                    return@createPooledWebView
-                                }
-                                when (latestSettings.permissionForHost(reqHost, SitePermissionType.LOCATION)) {
-                                    SitePermissionDecision.BLOCK -> cb.invoke(origin, false, false)
-                                    SitePermissionDecision.ALLOW -> {
-                                        ensureAndroidPermissionsFor(listOf(SitePermissionType.LOCATION)) { ok ->
-                                            cb.invoke(origin, ok, false)
-                                        }
-                                    }
-                                    SitePermissionDecision.ASK -> {
-                                        pendingPermission = PendingWebPermission(
-                                            host = reqHost,
-                                            types = listOf(SitePermissionType.LOCATION),
-                                            geoOrigin = origin,
-                                            geoCallback = cb
-                                        )
-                                    }
-                                }
+                                cb.invoke(origin, false, false)
                             }
                         )
                     }
@@ -2294,15 +2232,7 @@ fun BrowserScreen(
                     }
                     OutlinedButton(
                         onClick = {
-                            ensureAndroidPermissionsFor(req.types) { ok ->
-                                if (ok) {
-                                    req.webRequest?.let { runCatching { it.grant(it.resources) } }
-                                    req.geoCallback?.invoke(req.geoOrigin, true, false)
-                                } else {
-                                    req.webRequest?.let { runCatching { it.deny() } }
-                                    req.geoCallback?.invoke(req.geoOrigin, false, false)
-                                }
-                            }
+                            req.webRequest?.let { runCatching { it.grant(it.resources) } }
                             pendingPermission = null
                         },
                         shape = CircleShape,
@@ -2315,15 +2245,7 @@ fun BrowserScreen(
                             req.types.forEach { t ->
                                 viewModel.setHostPermission(req.host, t, SitePermissionDecision.ALLOW)
                             }
-                            ensureAndroidPermissionsFor(req.types) { ok ->
-                                if (ok) {
-                                    req.webRequest?.let { runCatching { it.grant(it.resources) } }
-                                    req.geoCallback?.invoke(req.geoOrigin, true, false)
-                                } else {
-                                    req.webRequest?.let { runCatching { it.deny() } }
-                                    req.geoCallback?.invoke(req.geoOrigin, false, false)
-                                }
-                            }
+                            req.webRequest?.let { runCatching { it.grant(it.resources) } }
                             pendingPermission = null
                         },
                         shape = CircleShape,
