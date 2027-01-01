@@ -400,6 +400,7 @@ internal fun FloatingDetectedVideosCard(
     userAgent: String,
     playbackState: com.chandyou.downloadman.service.VideoPlaybackUiState,
     onRescan: () -> Unit,
+    onForceExtract: () -> Unit,
     onClearList: () -> Unit,
     onRemoveFromList: (DetectedMediaItem) -> Unit,
     onWatchInline: (DetectedMediaItem) -> Unit,
@@ -411,6 +412,7 @@ internal fun FloatingDetectedVideosCard(
     onShare: (DetectedMediaItem) -> Unit,
     onCopy: (DetectedMediaItem) -> Unit
 ) {
+    val playableList = remember(mediaList) { mediaList.filter { VideoExtractor.isValidPlayableMedia(it) } }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -424,7 +426,7 @@ internal fun FloatingDetectedVideosCard(
                 .padding(bottom = 10.dp)
         ) {
             Text(
-                text = "${stringResource(R.string.browser_videos)} (${mediaList.size})",
+                text = "${stringResource(R.string.browser_videos)} (${playableList.size})",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -432,7 +434,17 @@ internal fun FloatingDetectedVideosCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (mediaList.isNotEmpty()) {
+                TextButton(
+                    onClick = onForceExtract,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    modifier = Modifier.height(32.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.force_extract_video),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+                if (playableList.isNotEmpty()) {
                     TextButton(
                         onClick = onClearList,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
@@ -464,7 +476,7 @@ internal fun FloatingDetectedVideosCard(
         }
         HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
         Spacer(modifier = Modifier.height(10.dp))
-        if (mediaList.isEmpty()) {
+        if (playableList.isEmpty()) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -485,7 +497,7 @@ internal fun FloatingDetectedVideosCard(
                     .heightIn(max = 400.dp)
                     .appleRubberBandOverscroll()
             ) {
-                items(mediaList, key = { "${it.domIndex}_${it.url}" }, contentType = { "detected_media" }) { item ->
+                items(playableList, key = { "${it.domIndex}_${it.url}" }, contentType = { "detected_media" }) { item ->
                     var selectedVariantIdx by remember(item.url, item.variants.size) { mutableIntStateOf(0) }
                     val activeVariant = item.variants.getOrNull(selectedVariantIdx)
                     val activeUrl = activeVariant?.url ?: item.url

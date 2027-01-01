@@ -167,6 +167,7 @@ internal fun BrowserBottomChrome(
     canGoForward: Boolean,
     activeDownloadCount: Int,
     detectedVideoCount: Int,
+    showVideoDetectorIcon: Boolean,
     tabCount: Int,
     blockedCount: Int,
     shieldsActive: Boolean,
@@ -503,7 +504,7 @@ internal fun BrowserBottomChrome(
                             }
                         }
                     }
-                    if (!showCustomStartPage) {
+                    if (!showCustomStartPage && showVideoDetectorIcon && detectedVideoCount > 0) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f)) {
                             DockIconButton(
                                 isActive = showVideosPopup,
@@ -678,6 +679,7 @@ internal fun BrowserSideRail(
     canGoBack: Boolean,
     activeDownloadCount: Int,
     detectedVideoCount: Int,
+    showVideoDetectorIcon: Boolean,
     tabCount: Int,
     blockedCount: Int,
     shieldsActive: Boolean,
@@ -770,7 +772,7 @@ internal fun BrowserSideRail(
                 )
             }
 
-            if (!showCustomStartPage && detectedVideoCount > 0) {
+            if (!showCustomStartPage && showVideoDetectorIcon && detectedVideoCount > 0) {
                 DockIconButton(
                     isActive = showVideosPopup,
                     badgeCount = detectedVideoCount,

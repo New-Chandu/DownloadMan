@@ -110,6 +110,7 @@ data class AppSettings(
     val timerSkipperDisabledHosts: Set<String> = emptySet(),
     val clickHijackBlockedHosts: Set<String> = emptySet(),
     val clickHijackAllowedHosts: Set<String> = emptySet(),
+    val videoDetectorEnabledHosts: Set<String> = emptySet(),
     val askDisableBatteryOptimization: Boolean = true,
     val browserHttpsOnly: Boolean = false,
     val httpsExceptionsHosts: Set<String> = emptySet(),
@@ -169,6 +170,18 @@ data class AppSettings(
             if (h in clickHijackAllowedHosts) return false
         }
         return browserDefaultClickHijack
+    }
+
+    fun isVideoDetectorEnabledForHost(host: String): Boolean {
+        val h = normalizeHostKey(host)
+        return h.isNotEmpty() && h in videoDetectorEnabledHosts
+    }
+
+    fun withVideoDetectorForHost(host: String, enabled: Boolean): AppSettings {
+        val h = normalizeHostKey(host)
+        if (h.isEmpty()) return this
+        val updated = if (enabled) videoDetectorEnabledHosts + h else videoDetectorEnabledHosts - h
+        return copy(videoDetectorEnabledHosts = updated)
     }
 
     fun isDarkModeEnabledForHost(host: String): Boolean {
@@ -304,7 +317,8 @@ data class AppSettings(
             siteDarkModeEnabledHosts = siteDarkModeEnabledHosts - h,
             browserDarkModeExcludedHosts = browserDarkModeExcludedHosts - h,
             spoofDesktopHosts = spoofDesktopHosts - h,
-            spoofDesktopDisabledHosts = spoofDesktopDisabledHosts - h
+            spoofDesktopDisabledHosts = spoofDesktopDisabledHosts - h,
+            videoDetectorEnabledHosts = videoDetectorEnabledHosts - h
         )
     }
 
@@ -489,6 +503,7 @@ class SettingsStore(context: Context) {
             timerSkipperDisabledHosts = prefs.getStringSet(KEY_TIMER_SKIPPER_DISABLED, emptySet()).orEmpty().toHashSet(),
             clickHijackBlockedHosts = prefs.getStringSet(KEY_CLICK_HIJACK_HOSTS, emptySet()).orEmpty().toHashSet(),
             clickHijackAllowedHosts = prefs.getStringSet(KEY_CLICK_HIJACK_ALLOWED, emptySet()).orEmpty().toHashSet(),
+            videoDetectorEnabledHosts = prefs.getStringSet(KEY_VIDEO_DETECTOR_ENABLED_HOSTS, emptySet()).orEmpty().toHashSet(),
             askDisableBatteryOptimization = prefs.getBoolean(KEY_ASK_BATTERY_OPT, true),
             browserHttpsOnly = prefs.getBoolean(KEY_BROWSER_HTTPS_ONLY, false),
             httpsExceptionsHosts = prefs.getStringSet(KEY_HTTPS_EXCEPTIONS, emptySet()).orEmpty().toHashSet(),
@@ -605,6 +620,7 @@ class SettingsStore(context: Context) {
             if (prev.timerSkipperDisabledHosts != next.timerSkipperDisabledHosts) putStringSet(KEY_TIMER_SKIPPER_DISABLED, HashSet(next.timerSkipperDisabledHosts))
             if (prev.clickHijackBlockedHosts != next.clickHijackBlockedHosts) putStringSet(KEY_CLICK_HIJACK_HOSTS, HashSet(next.clickHijackBlockedHosts))
             if (prev.clickHijackAllowedHosts != next.clickHijackAllowedHosts) putStringSet(KEY_CLICK_HIJACK_ALLOWED, HashSet(next.clickHijackAllowedHosts))
+            if (prev.videoDetectorEnabledHosts != next.videoDetectorEnabledHosts) putStringSet(KEY_VIDEO_DETECTOR_ENABLED_HOSTS, HashSet(next.videoDetectorEnabledHosts))
             if (prev.askDisableBatteryOptimization != next.askDisableBatteryOptimization) putBoolean(KEY_ASK_BATTERY_OPT, next.askDisableBatteryOptimization)
             if (prev.browserHttpsOnly != next.browserHttpsOnly) putBoolean(KEY_BROWSER_HTTPS_ONLY, next.browserHttpsOnly)
             if (prev.httpsExceptionsHosts != next.httpsExceptionsHosts) putStringSet(KEY_HTTPS_EXCEPTIONS, HashSet(next.httpsExceptionsHosts))
@@ -831,6 +847,7 @@ class SettingsStore(context: Context) {
         private const val KEY_TIMER_SKIPPER_DISABLED = "timer_skipper_disabled_hosts"
         private const val KEY_CLICK_HIJACK_HOSTS = "click_hijack_blocked_hosts"
         private const val KEY_CLICK_HIJACK_ALLOWED = "click_hijack_allowed_hosts"
+        private const val KEY_VIDEO_DETECTOR_ENABLED_HOSTS = "video_detector_enabled_hosts"
         private const val KEY_ASK_BATTERY_OPT = "ask_disable_battery_opt"
         private const val KEY_BROWSER_HTTPS_ONLY = "browser_https_only"
         private const val KEY_HTTPS_EXCEPTIONS = "https_exceptions_hosts"

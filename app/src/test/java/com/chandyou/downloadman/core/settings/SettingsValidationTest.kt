@@ -196,4 +196,22 @@ class SettingsValidationTest {
         assertEquals("Example", com.chandyou.downloadman.core.browser.SiteIconFetcher.extractBrandName("https://m.example.co.uk/path"))
         assertEquals("Github", com.chandyou.downloadman.core.browser.SiteIconFetcher.extractBrandName("https://github.com/repo"))
     }
+
+    @Test
+    fun videoDetectorPerHost_defaultsOffNormalizesAndClears() {
+        val defaults = AppSettings()
+        assertTrue(defaults.videoDetectorEnabledHosts.isEmpty())
+        assertFalse(defaults.isVideoDetectorEnabledForHost("example.com"))
+
+        val enabled = defaults.withVideoDetectorForHost("WWW.Example.com", true)
+        assertTrue(enabled.isVideoDetectorEnabledForHost("example.com"))
+        assertTrue(enabled.isVideoDetectorEnabledForHost("www.example.com"))
+        assertFalse(enabled.isVideoDetectorEnabledForHost("other.com"))
+
+        val cleared = enabled.withoutHostOverrides("www.example.com")
+        assertFalse(cleared.isVideoDetectorEnabledForHost("example.com"))
+
+        val disabled = enabled.withVideoDetectorForHost("example.com", false)
+        assertFalse(disabled.isVideoDetectorEnabledForHost("example.com"))
+    }
 }

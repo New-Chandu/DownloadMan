@@ -50,6 +50,7 @@ internal fun ElementPickerBar(
     hasBottomBar: Boolean,
     isAtTop: Boolean,
     isMinimized: Boolean,
+    isVideoPicker: Boolean = false,
     onTogglePosition: () -> Unit,
     onToggleMinimized: () -> Unit,
     onDepthChange: (Int) -> Unit,
@@ -58,6 +59,8 @@ internal fun ElementPickerBar(
 ) {
     val hasSelection = !selector.isNullOrBlank()
     val maxDepth = (chainSize - 1).coerceAtLeast(1)
+    val actionTitle = stringResource(if (isVideoPicker) R.string.extract_video else R.string.block_element)
+    val confirmLabel = stringResource(if (isVideoPicker) R.string.extract_video else R.string.block_confirm)
     val cardShape = if (isAtTop || isMinimized) {
         RoundedCornerShape(18.dp)
     } else {
@@ -99,12 +102,12 @@ internal fun ElementPickerBar(
                     )
                 }
                 Button(
-                    enabled = hasSelection && host.isNotBlank(),
+                    enabled = hasSelection && (isVideoPicker || host.isNotBlank()),
                     onClick = { selector?.let(onBlockSite) },
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                     modifier = Modifier.weight(1f).height(34.dp)
                 ) {
-                    Text(stringResource(R.string.block_confirm), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(confirmLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconButton(
                     onClick = onCancel,
@@ -142,9 +145,9 @@ internal fun ElementPickerBar(
                     text = if (hasSelection) {
                         selector!!
                     } else if (host.isNotBlank()) {
-                        "${stringResource(R.string.block_element)} ($host)"
+                        "$actionTitle ($host)"
                     } else {
-                        stringResource(R.string.block_element)
+                        actionTitle
                     },
                     style = if (hasSelection) {
                         MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
@@ -217,11 +220,11 @@ internal fun ElementPickerBar(
                     Text(stringResource(R.string.cancel))
                 }
                 Button(
-                    enabled = hasSelection && host.isNotBlank(),
+                    enabled = hasSelection && (isVideoPicker || host.isNotBlank()),
                     onClick = { selector?.let(onBlockSite) },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(stringResource(R.string.block_confirm))
+                    Text(confirmLabel)
                 }
             }
         }

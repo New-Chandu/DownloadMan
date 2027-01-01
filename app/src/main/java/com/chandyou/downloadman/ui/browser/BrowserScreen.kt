@@ -240,7 +240,8 @@ private class ElementPickerBridge(
     private val onMediaExtracted: (String) -> Unit,
     private val onYouTubePlayerJsonFound: (String) -> Unit,
     private val onEmbedUrlsFound: (String) -> Unit,
-    private val onDrmFound: (String) -> Unit
+    private val onDrmFound: (String) -> Unit,
+    private val onVideoElementExtractedCb: (String) -> Unit
 ) {
     @JavascriptInterface
     fun onElementSelected(selector: String, preview: String, chainSize: Int, depth: Int) {
@@ -285,6 +286,11 @@ private class ElementPickerBridge(
     @JavascriptInterface
     fun onDrmDetected(url: String) {
         mainHandler.post { onDrmFound.invoke(url) }
+    }
+
+    @JavascriptInterface
+    fun onVideoElementExtracted(json: String) {
+        mainHandler.post { onVideoElementExtractedCb.invoke(json) }
     }
 }
 
@@ -415,10 +421,18 @@ fun BrowserScreen(
     var customVideoView by remember { mutableStateOf<View?>(null) }
     var customVideoCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
 
-    LaunchedEffect(uiState.elementPickerActive) {
-        if (!uiState.elementPickerActive) {
+    val anyPickerActive = uiState.elementPickerActive || uiState.videoPickerActive
+    LaunchedEffect(anyPickerActive) {
+        if (!anyPickerActive) {
             pickerAtTop = false
             pickerMinimized = false
+        }
+    }
+    LaunchedEffect(playbackState.errorText, playbackState.playUrl) {
+        val err = playbackState.errorText
+        val badUrl = playbackState.playUrl
+        if (!err.isNullOrBlank() && badUrl.isNotBlank()) {
+            viewModel.removeInvalidMediaItem(activeTab.id, badUrl)
         }
     }
 
@@ -586,9 +600,9 @@ fun BrowserScreen(
         }
     }
 
-    LaunchedEffect(uiState.elementPickerActive, activeTab.id, appSettings.browserHighlightColor) {
+    LaunchedEffect(anyPickerActive, activeTab.id, appSettings.browserHighlightColor) {
         val wv = activeWebView ?: return@LaunchedEffect
-        val script = if (uiState.elementPickerActive) {
+        val script = if (anyPickerActive) {
             AdblockEngine.buildElementPickerStartJs(appSettings.browserHighlightColor)
         } else {
             AdblockEngine.ELEMENT_PICKER_STOP_JS
@@ -661,7 +675,7 @@ fun BrowserScreen(
             !videoOnlyPage &&
             customVideoView == null &&
             !urlEditorOpen &&
-            !uiState.elementPickerActive &&
+            !anyPickerActive &&
             !hideUiMode &&
             activeWebView?.canGoBack() != true &&
             doubleBackPressed
@@ -712,7 +726,7 @@ fun BrowserScreen(
                 focusManager.clearFocus()
                 return@PredictiveBackHandler
             }
-            if (uiState.elementPickerActive) {
+            if (anyPickerActive) {
                 viewModel.cancelElementPicker()
                 return@PredictiveBackHandler
             }
@@ -818,6 +832,10 @@ fun BrowserScreen(
                 !raw.contains('?') && !raw.contains('#'))
     }
 
+    val videoDetectorEnabled = appSettings.isVideoDetectorEnabledForHost(currentHost)
+    val playableMedia = remember(activeTab.detectedMedia) {
+        activeTab.detectedMedia.filter { VideoExtractor.isValidPlayableMedia(it) }
+    }
     val bottomChromeContent: @Composable () -> Unit = {
         BrowserBottomChrome(
             currentUrl = activeTab.url,
@@ -829,7 +847,8 @@ fun BrowserScreen(
             canGoBack = activeTab.canGoBack || activeWebView?.canGoBack() == true,
             canGoForward = activeTab.canGoForward || activeWebView?.canGoForward() == true,
             activeDownloadCount = activeDownloadCount,
-            detectedVideoCount = activeTab.detectedMedia.size,
+            detectedVideoCount = playableMedia.size,
+            showVideoDetectorIcon = videoDetectorEnabled,
             tabCount = uiState.tabs.size,
             blockedCount = activeTab.blockedCount,
             shieldsActive = shieldsActive,
@@ -909,7 +928,7 @@ fun BrowserScreen(
     }
 
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val hideBars = !isLandscape && (hideUiMode || (barsScrollHidden && !uiState.elementPickerActive && !urlEditorOpen && !anyDockPopupOpen))
+    val hideBars = !isLandscape && (hideUiMode || (barsScrollHidden && !anyPickerActive && !urlEditorOpen && !anyDockPopupOpen))
     val barHideFraction by animateFloatAsState(
         targetValue = if (hideBars) 1f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
@@ -1059,6 +1078,21 @@ fun BrowserScreen(
                             },
                             onGeoPermissionRequest = { origin, cb ->
                                 cb.invoke(origin, false, false)
+                            },
+                            onVideoElementExtracted = { json ->
+                                viewModel.cancelElementPicker()
+                                viewModel.extractVideosFromPickedElement(
+                                    tabId = targetId,
+                                    payloadJson = json,
+                                    userAgent = webViewPool[targetId]?.settings?.userAgentString ?: ""
+                                ) { foundCount ->
+                                    if (foundCount > 0) {
+                                        closeAllPopups()
+                                        showVideosSheet = true
+                                    } else {
+                                        Toast.makeText(container.context, R.string.no_playable_video_found, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
                             }
                         )
                     }
@@ -1426,6 +1460,7 @@ fun BrowserScreen(
                         siteClickHijackBlocked = appSettings.isClickHijackBlockedForHost(currentHost),
                         siteDarkEnabled = siteDarkEnabled,
                         spoofDesktop = siteSpoofDesktopEnabled,
+                        videoDetectorEnabled = videoDetectorEnabled,
                         hostCssRuleCount = hostCssRuleCount,
                         textZoomPercent = appSettings.textZoomForHost(currentHost),
                         thirdPartyCookiesBlocked = appSettings.isThirdPartyCookiesBlockedForHost(currentHost),
@@ -1474,6 +1509,26 @@ fun BrowserScreen(
                                 )
                                 wv.reload()
                             }
+                        },
+                        onToggleVideoDetector = {
+                            if (currentHost.isNotBlank()) {
+                                val turningOn = !latestSettings.isVideoDetectorEnabledForHost(currentHost)
+                                viewModel.toggleVideoDetectorForHost(currentHost)
+                                if (turningOn) {
+                                    activeWebView?.evaluateJavascript(AdblockEngine.INSTALL_MEDIA_SNIFFER_JS, null)
+                                    activeWebView?.evaluateJavascript(AdblockEngine.SCAN_DOM_VIDEOS_JS, null)
+                                    viewModel.triggerDeepExtraction(
+                                        tabId = activeTab.id,
+                                        pageUrl = activeTab.url,
+                                        userAgent = activeWebView?.settings?.userAgentString.orEmpty(),
+                                        force = true
+                                    )
+                                }
+                            }
+                        },
+                        onForceExtractVideo = {
+                            closeAllPopups()
+                            viewModel.startVideoPicker()
                         },
                         onChangeTextZoom = { nextZoom ->
                             viewModel.setHostTextZoom(currentHost, nextZoom)
@@ -1700,7 +1755,7 @@ fun BrowserScreen(
                 ) {
                     val currentUa = activeWebView?.settings?.userAgentString.orEmpty()
                     FloatingDetectedVideosCard(
-                        mediaList = activeTab.detectedMedia,
+                        mediaList = playableMedia,
                         userAgent = currentUa,
                         playbackState = playbackState,
                         onRescan = {
@@ -1714,6 +1769,10 @@ fun BrowserScreen(
                                     force = true
                                 )
                             }
+                        },
+                        onForceExtract = {
+                            closeAllPopups()
+                            viewModel.startVideoPicker()
                         },
                         onClearList = { viewModel.clearMediaList(activeTab.id) },
                         onRemoveFromList = { item -> viewModel.removeMediaItem(activeTab.id, item) },
@@ -1866,7 +1925,7 @@ fun BrowserScreen(
                 }
             }
 
-            if (uiState.elementPickerActive && pickerAtTop) {
+            if (anyPickerActive && pickerAtTop) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -1883,6 +1942,7 @@ fun BrowserScreen(
                         hasBottomBar = true,
                         isAtTop = true,
                         isMinimized = pickerMinimized,
+                        isVideoPicker = uiState.videoPickerActive,
                         onTogglePosition = { pickerAtTop = !pickerAtTop },
                         onToggleMinimized = { pickerMinimized = !pickerMinimized },
                         onDepthChange = { nextDepth ->
@@ -1892,7 +1952,11 @@ fun BrowserScreen(
                             )
                         },
                         onBlockSite = { sel ->
-                            viewModel.savePickedElementRule(currentHost, sel)
+                            if (uiState.videoPickerActive) {
+                                activeWebView?.evaluateJavascript(AdblockEngine.ELEMENT_PICKER_EXTRACT_VIDEO_JS, null)
+                            } else {
+                                viewModel.savePickedElementRule(currentHost, sel)
+                            }
                         },
                         onCancel = viewModel::cancelElementPicker
                     )
@@ -1920,7 +1984,7 @@ fun BrowserScreen(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                     )
                 }
-                if (uiState.elementPickerActive && !pickerAtTop) {
+                if (anyPickerActive && !pickerAtTop) {
                     ElementPickerBar(
                         host = currentHost,
                         selector = uiState.selectedElementSelector,
@@ -1930,6 +1994,7 @@ fun BrowserScreen(
                         hasBottomBar = !hideBars,
                         isAtTop = false,
                         isMinimized = pickerMinimized,
+                        isVideoPicker = uiState.videoPickerActive,
                         onTogglePosition = { pickerAtTop = !pickerAtTop },
                         onToggleMinimized = { pickerMinimized = !pickerMinimized },
                         onDepthChange = { nextDepth ->
@@ -1939,7 +2004,11 @@ fun BrowserScreen(
                             )
                         },
                         onBlockSite = { sel ->
-                            viewModel.savePickedElementRule(currentHost, sel)
+                            if (uiState.videoPickerActive) {
+                                activeWebView?.evaluateJavascript(AdblockEngine.ELEMENT_PICKER_EXTRACT_VIDEO_JS, null)
+                            } else {
+                                viewModel.savePickedElementRule(currentHost, sel)
+                            }
                         },
                         onCancel = viewModel::cancelElementPicker
                     )
@@ -1965,7 +2034,8 @@ fun BrowserScreen(
                     isLoading = activeTab.isLoading,
                     canGoBack = activeTab.canGoBack || activeWebView?.canGoBack() == true,
                     activeDownloadCount = activeDownloadCount,
-                    detectedVideoCount = activeTab.detectedMedia.size,
+                    detectedVideoCount = playableMedia.size,
+                    showVideoDetectorIcon = videoDetectorEnabled,
                     tabCount = uiState.tabs.size,
                     blockedCount = activeTab.blockedCount,
                     shieldsActive = shieldsActive,
@@ -2506,7 +2576,8 @@ private fun createPooledWebView(
     onHttpsUpgradeRequested: (upgradedUrl: String, originalHttpUrl: String) -> Unit,
     onCheckHttpsUpgradeFailure: (failedUrl: String) -> Boolean,
     onWebPermissionRequest: (PermissionRequest) -> Unit,
-    onGeoPermissionRequest: (origin: String, callback: GeolocationPermissions.Callback) -> Unit
+    onGeoPermissionRequest: (origin: String, callback: GeolocationPermissions.Callback) -> Unit,
+    onVideoElementExtracted: (String) -> Unit
 ): BrowserWebView = BrowserWebView(ctx).apply {
     setBackgroundColor(canvasColorArgb)
     if (hideUntilDarkCommit) {
@@ -2539,7 +2610,8 @@ private fun createPooledWebView(
             },
             onDrmFound = { url ->
                 viewModel.onDrmDetected(tabId, url)
-            }
+            },
+            onVideoElementExtractedCb = onVideoElementExtracted
         ),
         "DownloadManBridge"
     )
@@ -2770,7 +2842,7 @@ private fun createPooledWebView(
                 scripts = if (onStartOrSearch) emptyList() else getLiveScripts(),
                 darkModeOnly = onStartOrSearch
             )
-            if (onStartOrSearch) return
+            if (onStartOrSearch || !live.isVideoDetectorEnabledForHost(host)) return
             // Stage 2: defer video detector scan so navigation stays responsive.
             val bView = view as? BrowserWebView
             bView?.clearScheduled()
@@ -2860,7 +2932,7 @@ private fun createPooledWebView(
             } else {
                 mainHandler.postDelayed(thumbTask, 250L)
             }
-            if (onStartOrSearch) return
+            if (onStartOrSearch || !live.isVideoDetectorEnabledForHost(host)) return
             // Stage 2: lazily load video detector hooks, scan DOM videos, then deep-extract sequentially.
             val stage2VideoTask = Runnable {
                 if (view.url == url) {

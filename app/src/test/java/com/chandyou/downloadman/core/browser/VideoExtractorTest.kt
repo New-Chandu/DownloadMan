@@ -229,4 +229,43 @@ class VideoExtractorTest {
         assertEquals("sid=secret", sameSite["Cookie"])
         assertEquals("Bearer abc", sameSite["Authorization"])
     }
+
+    @Test
+    fun isValidPlayableMedia_rejectsInvalidUnplayableAndSegments() {
+        assertTrue(
+            VideoExtractor.isValidPlayableMedia(
+                DetectedMediaItem(url = "https://cdn.example.com/movie.mp4", title = "Movie", sourceType = "Video")
+            )
+        )
+        assertTrue(
+            VideoExtractor.isValidPlayableMedia(
+                DetectedMediaItem(url = "http://cdn.example.com/stream/master.m3u8", title = "Stream", sourceType = "Stream")
+            )
+        )
+        assertFalse(
+            VideoExtractor.isValidPlayableMedia(
+                DetectedMediaItem(url = "blob:https://example.com/1234", title = "Blob", sourceType = "Video")
+            )
+        )
+        assertFalse(
+            VideoExtractor.isValidPlayableMedia(
+                DetectedMediaItem(url = "https://cdn.example.com/chunk.mp4", title = "Chunk", sourceType = "Segment")
+            )
+        )
+        assertFalse(
+            VideoExtractor.isValidPlayableMedia(
+                DetectedMediaItem(url = "https://cdn.example.com/locked.mpd", title = "Locked", sourceType = "DRM Protected", isPlayableInApp = false)
+            )
+        )
+        assertFalse(
+            VideoExtractor.isValidPlayableMedia(
+                DetectedMediaItem(url = "file:///sdcard/video.mp4", title = "Local", sourceType = "Video")
+            )
+        )
+        assertFalse(
+            VideoExtractor.isValidPlayableMedia(
+                DetectedMediaItem(url = "   ", title = "Empty", sourceType = "Video")
+            )
+        )
+    }
 }

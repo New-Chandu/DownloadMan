@@ -1,6 +1,7 @@
 package com.chandyou.downloadman.ui.adddownload
 
 import android.content.ClipboardManager
+import android.content.res.Configuration
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -81,6 +82,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -220,7 +222,8 @@ fun AddDownloadSheetContent(
     modifier: Modifier = Modifier,
     nestedScrollModifier: Modifier = Modifier,
     itemsVisible: Boolean = true,
-    reduceAnimations: Boolean = false
+    reduceAnimations: Boolean = false,
+    showPinnedDock: Boolean = false
 ) {
     LaunchedEffect(
         initialUrl,
@@ -248,7 +251,7 @@ fun AddDownloadSheetContent(
         nestedScrollModifier = nestedScrollModifier,
         itemsVisible = itemsVisible,
         reduceAnimations = reduceAnimations,
-        showPinnedDock = false
+        showPinnedDock = showPinnedDock
     )
 }
 
@@ -303,6 +306,7 @@ private fun AddDownloadSheetBody(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val palette = rememberAddSheetPalette()
     val risePx = with(density) { 24.dp.toPx() }
     val pHeader = rememberSheetItemProgress(0, itemsVisible, reduceAnimations)
@@ -339,26 +343,8 @@ private fun AddDownloadSheetBody(
         (state.fetchError != null || state.submitError != null)
     val urlErrorText = state.submitError ?: state.fetchError
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(
-                if (showPinnedDock) {
-                    Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-                } else {
-                    Modifier
-                }
-            )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (showPinnedDock) Modifier.weight(1f, fill = false) else Modifier)
-                .then(nestedScrollModifier)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(top = 6.dp, bottom = if (showPinnedDock) 16.dp else 100.dp)
-        ) {
+    val primarySection: @Composable (Modifier) -> Unit = { sectionModifier ->
+        Column(modifier = sectionModifier) {
             // Big rolling thread count + "threads".
             Row(
                 verticalAlignment = Alignment.Bottom,
@@ -382,8 +368,8 @@ private fun AddDownloadSheetBody(
                     Text(
                         text = count.toString(),
                         style = TabularNumeralStyle.copy(
-                            fontSize = 56.sp,
-                            lineHeight = 58.sp,
+                            fontSize = if (isLandscape) 42.sp else 56.sp,
+                            lineHeight = if (isLandscape) 44.sp else 58.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = (-2.0).sp
                         ),
@@ -399,11 +385,11 @@ private fun AddDownloadSheetBody(
                         fontWeight = FontWeight.Medium
                     ),
                     color = palette.mutedText,
-                    modifier = Modifier.padding(bottom = 10.dp)
+                    modifier = Modifier.padding(bottom = if (isLandscape) 7.dp else 10.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(if (isLandscape) 10.dp else 14.dp))
 
             // Interactive 16-segment thread bar (tap or drag horizontally to set 1..16).
             val segmentsEnabled = state.partialSupport && state.totalBytes != 0L
@@ -427,7 +413,7 @@ private fun AddDownloadSheetBody(
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(if (isLandscape) 14.dp else 20.dp))
 
             // URL field with inline "Paste".
             MonochromeInputField(
@@ -496,15 +482,13 @@ private fun AddDownloadSheetBody(
                     .fillMaxWidth()
                     .sheetItemReveal(pFile, risePx)
             )
+        }
+    }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Clean hairline-divided rows: Folder, Wi-Fi only, Checksum, More options.
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .sheetItemReveal(pRows, risePx)
-            ) {
+    val optionsSection: @Composable (Modifier) -> Unit = { sectionModifier ->
+        Column(
+            modifier = sectionModifier.sheetItemReveal(pRows, risePx)
+        ) {
                 SheetSettingRow(
                     label = stringResource(R.string.info_folder),
                     value = shortFolder,
@@ -718,16 +702,55 @@ private fun AddDownloadSheetBody(
                         }
                     }
                 }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (showPinnedDock) {
+                    Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                } else {
+                    Modifier
+                }
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (showPinnedDock) Modifier.weight(1f, fill = false) else Modifier)
+                .then(nestedScrollModifier)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(
+                    top = if (isLandscape) 4.dp else 6.dp,
+                    bottom = if (showPinnedDock) (if (isLandscape) 10.dp else 16.dp) else 100.dp
+                )
+        ) {
+            if (isLandscape) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    primarySection(Modifier.weight(1.08f))
+                    optionsSection(Modifier.weight(0.92f))
+                }
+            } else {
+                primarySection(Modifier.fillMaxWidth())
+                Spacer(modifier = Modifier.height(12.dp))
+                optionsSection(Modifier.fillMaxWidth())
             }
         }
 
-        // Pinned dock for Browser's ModalBottomSheet (MainDownloadsScreen supplies its own shared morph dock).
+        // Pinned dock for Browser's ModalBottomSheet and landscape centered sheet.
         if (showPinnedDock) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(palette.sheetBg)
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = 20.dp, vertical = if (isLandscape) 10.dp else 14.dp)
             ) {
                 PinnedDownloadDock(
                     palette = palette,

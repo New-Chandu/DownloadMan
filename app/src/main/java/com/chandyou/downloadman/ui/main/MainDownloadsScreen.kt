@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -387,14 +388,17 @@ fun MainDownloadsScreen(
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             }
         } else {
-            if (dockMorph.value >= DockMorphMath.ITEMS_REVEAL_THRESHOLD) {
+            if (isLandscape || dockMorph.value >= DockMorphMath.ITEMS_REVEAL_THRESHOLD) {
                 sheetItemsVisible = true
             }
             morphAnimJob = scope.launch {
                 dockMorph.animateTo(
                     targetValue = 1f,
                     initialVelocity = initialVelocity,
-                    animationSpec = spring(dampingRatio = 0.75f, stiffness = 380f)
+                    animationSpec = spring(
+                        dampingRatio = if (isLandscape) 0.80f else 0.75f,
+                        stiffness = 380f
+                    )
                 ) {
                     if (value >= DockMorphMath.ITEMS_REVEAL_THRESHOLD && !sheetItemsVisible) {
                         sheetItemsVisible = true
@@ -424,7 +428,7 @@ fun MainDownloadsScreen(
             }
         } else {
             morphAnimJob = scope.launch {
-                if (startValue > 0.75f) {
+                if (!isLandscape && startValue > 0.75f) {
                     delay(85L)
                 }
                 dockMorph.animateTo(
@@ -437,14 +441,16 @@ fun MainDownloadsScreen(
                 addSheetInitialUrl = null
                 crossedSnapHaptic = false
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                dockSquashAnim.animateTo(
-                    targetValue = 0.94f,
-                    animationSpec = tween(durationMillis = 55)
-                )
-                dockSquashAnim.animateTo(
-                    targetValue = 1f,
-                    animationSpec = spring(dampingRatio = 0.55f, stiffness = 550f)
-                )
+                if (!isLandscape) {
+                    dockSquashAnim.animateTo(
+                        targetValue = 0.94f,
+                        animationSpec = tween(durationMillis = 55)
+                    )
+                    dockSquashAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.55f, stiffness = 550f)
+                    )
+                }
             }
         }
     }
@@ -1289,7 +1295,144 @@ fun MainDownloadsScreen(
                 (boxHeightPx - baseTopFromBottom - overPx).coerceIn(0f, bottom - dockRestHeightPx * 0.8f)
             }
 
-            if (!isLandscape || sheetActive || isDetailsOpen) {
+            if (isLandscape && !isDetailsOpen) {
+                if (sheetActive) {
+                    val landscapeSheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                    val landscapeFallbackH = with(density) { (screenHeightDp * 0.85f).coerceAtLeast(300.dp).toPx() }
+                    val landscapeDragRange = with(density) { (screenHeightDp * 0.55f).coerceAtLeast(180.dp).toPx() }
+                    val latestLandscapeDragRange by rememberUpdatedState(landscapeDragRange)
+                    val landscapeNestedScroll = remember(landscapeDragRange) {
+                        object : NestedScrollConnection {
+                            override fun onPostScroll(
+                                consumed: Offset,
+                                available: Offset,
+                                source: NestedScrollSource
+                            ): Offset {
+                                if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                                    val next = (dockMorph.value - available.y / landscapeDragRange).coerceIn(0f, 1.15f)
+                                    snapDockMorph(next)
+                                    return Offset(0f, available.y)
+                                }
+                                return Offset.Zero
+                            }
+
+                            override suspend fun onPreFling(available: Velocity): Velocity {
+                                if (dockMorph.value < 0.999f) {
+                                    val velP = -available.y / landscapeDragRange
+                                    if (dockMorph.value < 0.72f || available.y > 420f) {
+                                        collapseAddSheetWithVelocity(velP)
+                                    } else {
+                                        animateOpenSheet(velP)
+                                    }
+                                    return available
+                                }
+                                return Velocity.Zero
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 24.dp)
+                            .widthIn(max = 760.dp)
+                            .fillMaxWidth()
+                            .heightIn(max = (screenHeightDp * 0.92f).coerceAtLeast(300.dp))
+                            .onSizeChanged { sz ->
+                                if (sheetContentMounted && sz.height > 0) measuredSheetHeightPx = sz.height.toFloat()
+                            }
+                            .graphicsLayer {
+                                val p = dockMorph.value.coerceIn(0f, 1.08f)
+                                val clamped = p.coerceIn(0f, 1f)
+                                val sheetH = if (size.height > 0) size.height.toFloat() else landscapeFallbackH
+                                translationY = (1f - p) * (sheetH + 40f)
+                                val s = 0.96f + 0.04f * clamped
+                                scaleX = s
+                                scaleY = s
+                                alpha = clamped
+                                transformOrigin = TransformOrigin(0.5f, 1f)
+                                shape = landscapeSheetShape
+                                clip = true
+                            }
+                            .background(sheetBg, landscapeSheetShape)
+                            .drawBehind {
+                                drawRoundRect(
+                                    color = sheetBorderColor.copy(alpha = 0.28f),
+                                    cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx()),
+                                    style = Stroke(width = morphStrokePx)
+                                )
+                            }
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(26.dp)
+                                    .pointerInput(Unit) {
+                                        val touchSlop = viewConfiguration.touchSlop
+                                        val velocityTracker = VelocityTracker()
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            morphAnimJob?.cancel()
+                                            velocityTracker.resetTracking()
+                                            velocityTracker.addPosition(down.uptimeMillis, down.position)
+                                            var dragging = false
+                                            val pointerId = down.id
+                                            val startMorph = dockMorph.value
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                                if (!change.pressed) {
+                                                    if (dragging) {
+                                                        val vy = velocityTracker.calculateVelocity().y
+                                                        val velP = -vy / latestLandscapeDragRange
+                                                        if (dockMorph.value < 0.72f || vy > 420f) {
+                                                            collapseAddSheetWithVelocity(velP)
+                                                        } else {
+                                                            animateOpenSheet(velP)
+                                                        }
+                                                    }
+                                                    break
+                                                }
+                                                val totalDy = change.position.y - down.position.y
+                                                if (!dragging && abs(totalDy) > touchSlop) {
+                                                    dragging = true
+                                                }
+                                                if (dragging) {
+                                                    change.consume()
+                                                    val next = (startMorph - totalDy / latestLandscapeDragRange).coerceIn(0f, 1.15f)
+                                                    snapDockMorph(next)
+                                                }
+                                            }
+                                        }
+                                    }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(top = 10.dp)
+                                        .width(38.dp)
+                                        .height(4.dp)
+                                        .clip(CircleShape)
+                                        .background(sheetFg.copy(alpha = 0.35f))
+                                )
+                            }
+                            if (sheetContentMounted) {
+                                AddDownloadSheetContent(
+                                    viewModel = addViewModel,
+                                    initialUrl = addSheetInitialUrl,
+                                    onDismiss = collapseAddSheet,
+                                    nestedScrollModifier = Modifier.nestedScroll(landscapeNestedScroll),
+                                    itemsVisible = true,
+                                    reduceAnimations = reduceAnimations,
+                                    showPinnedDock = true
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (!isLandscape || isDetailsOpen) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

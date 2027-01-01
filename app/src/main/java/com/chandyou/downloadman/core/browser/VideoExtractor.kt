@@ -175,6 +175,15 @@ object VideoExtractor {
         return lower.startsWith("http://") || lower.startsWith("https://")
     }
 
+    /** Rejects blob:, raw Segment chunks, non-HTTP schemes, and items explicitly marked unplayable. */
+    fun isValidPlayableMedia(item: DetectedMediaItem): Boolean {
+        if (!item.isPlayableInApp) return false
+        if (item.sourceType.equals("Segment", ignoreCase = true)) return false
+        val trimmed = item.url.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("blob:", ignoreCase = true)) return false
+        return isUsefulMediaUrl(trimmed)
+    }
+
     fun filterReplayableHeaders(headers: Map<String, String>?): Map<String, String> {
         if (headers.isNullOrEmpty()) return emptyMap()
         val out = LinkedHashMap<String, String>()

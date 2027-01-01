@@ -370,4 +370,8 @@
   <string name="icons_stock">Stock</string>
   <string name="icons_thumbnails">Thumbnails</string>
   <string name="open_url_bar">Open address bar</string>
+  <string name="shields_video_detector">Video detector</string>
+  <string name="force_extract_video">Force extract</string>
+  <string name="extract_video">Extract video</string>
+  <string name="no_playable_video_found">No playable video found here</string>
 </resources>

@@ -302,6 +302,7 @@ internal fun FloatingShieldsCard(
     siteClickHijackBlocked: Boolean,
     siteDarkEnabled: Boolean,
     spoofDesktop: Boolean,
+    videoDetectorEnabled: Boolean,
     hostCssRuleCount: Int,
     textZoomPercent: Int,
     thirdPartyCookiesBlocked: Boolean,
@@ -317,6 +318,8 @@ internal fun FloatingShieldsCard(
     onToggleSiteTimerSkipper: () -> Unit,
     onToggleSiteDarkMode: () -> Unit,
     onToggleSpoofDesktop: () -> Unit,
+    onToggleVideoDetector: () -> Unit,
+    onForceExtractVideo: () -> Unit,
     onChangeTextZoom: (Int) -> Unit,
     onToggleThirdPartyCookies: () -> Unit,
     onToggleStrictReferer: () -> Unit,
@@ -399,6 +402,37 @@ internal fun FloatingShieldsCard(
             enabled = host.isNotBlank(),
             onCheckedChange = { onToggleSiteDarkMode() }
         )
+        HorizontalDivider(thickness = 0.7.dp, color = BrowserSheetDivider)
+        ShieldSwitchRow(
+            label = stringResource(R.string.shields_video_detector),
+            checked = videoDetectorEnabled,
+            enabled = host.isNotBlank(),
+            onCheckedChange = { onToggleVideoDetector() }
+        )
+        if (videoDetectorEnabled && host.isNotBlank()) {
+            HorizontalDivider(thickness = 0.7.dp, color = BrowserSheetDivider)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onForceExtractVideo)
+                    .padding(vertical = 13.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.force_extract_video),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = BrowserSheetInk
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = BrowserSheetMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
         HorizontalDivider(thickness = 0.7.dp, color = BrowserSheetDivider)
         Row(
             verticalAlignment = Alignment.CenterVertically,

@@ -90,6 +90,7 @@ data class BrowserUiState(
     val recentlyClosedTabs: List<BrowserTab> = emptyList(),
     val pendingDownload: PendingBrowserDownload? = null,
     val elementPickerActive: Boolean = false,
+    val videoPickerActive: Boolean = false,
     val selectedElementSelector: String? = null,
     val selectedElementPreview: String? = null,
     val selectedElementChainSize: Int = 0,
@@ -1188,6 +1189,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update {
             it.copy(
                 elementPickerActive = true,
+                videoPickerActive = false,
+                selectedElementSelector = null,
+                selectedElementPreview = null,
+                selectedElementChainSize = 0,
+                selectedElementDepth = 0
+            )
+        }
+    }
+
+    fun startVideoPicker() {
+        _uiState.update {
+            it.copy(
+                elementPickerActive = false,
+                videoPickerActive = true,
                 selectedElementSelector = null,
                 selectedElementPreview = null,
                 selectedElementChainSize = 0,
@@ -1200,6 +1215,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update {
             it.copy(
                 elementPickerActive = false,
+                videoPickerActive = false,
                 selectedElementSelector = null,
                 selectedElementPreview = null,
                 selectedElementChainSize = 0,
@@ -1208,9 +1224,131 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun toggleVideoDetectorForHost(host: String) {
+        val target = normalizeHost(host)
+        if (target.isEmpty()) return
+        settingsStore.update { s ->
+            val enable = !s.isVideoDetectorEnabledForHost(target)
+            s.withVideoDetectorForHost(target, enable)
+        }
+    }
+
+    fun removeInvalidMediaItem(tabId: String, url: String) {
+        val key = VideoExtractor.normalizeMediaUrlKey(url)
+        stoppedMediaKeysByTab.getOrPut(tabId) { HashSet() }.add(key)
+        _uiState.update { state ->
+            BrowserTabReducer.updateTab(state, tabId) { tab ->
+                tab.copy(detectedMedia = tab.detectedMedia.filterNot {
+                    VideoExtractor.normalizeMediaUrlKey(it.url) == key
+                })
+            }
+        }
+    }
+
+    fun extractVideosFromPickedElement(
+        tabId: String,
+        payloadJson: String,
+        userAgent: String,
+        onFinished: (foundCount: Int) -> Unit
+    ) {
+        val gen = currentNavGeneration(tabId)
+        val obj = runCatching { org.json.JSONObject(payloadJson) }.getOrNull()
+        if (obj == null) {
+            onFinished(0)
+            return
+        }
+        val pageUrl = obj.optString("pageUrl").ifBlank { tabUrls[tabId].orEmpty() }
+        val fallbackTitle = obj.optString("title").ifBlank {
+            _uiState.value.tabs.firstOrNull { it.id == tabId }?.title.orEmpty().ifBlank { "Video" }
+        }
+        val mediaArr = obj.optJSONArray("media")
+        val embedArr = obj.optJSONArray("embeds")
+        val linkArr = obj.optJSONArray("links")
+
+        val directItems = ArrayList<DetectedMediaItem>()
+        if (mediaArr != null) {
+            for (i in 0 until mediaArr.length()) {
+                val m = mediaArr.optJSONObject(i) ?: continue
+                val u = m.optString("url").trim()
+                if (!VideoExtractor.isUsefulMediaUrl(u)) continue
+                val kind = m.optString("sourceType").ifBlank {
+                    VideoExtractor.classifyMediaUrl(u, tabHosts[tabId].orEmpty()) ?: "Video"
+                }
+                val candidate = DetectedMediaItem(
+                    url = u,
+                    title = m.optString("title").ifBlank { fallbackTitle },
+                    sourceType = kind,
+                    pageUrl = m.optString("pageUrl").ifBlank { pageUrl },
+                    resolution = m.optString("resolution"),
+                    durationSec = m.optInt("durationSec", 0),
+                    thumbnailUrl = m.optString("thumbnailUrl"),
+                    isPlayableInApp = kind != "Segment" && !u.startsWith("blob:", ignoreCase = true)
+                )
+                if (VideoExtractor.isValidPlayableMedia(candidate)) {
+                    directItems.add(candidate)
+                }
+            }
+        }
+
+        val targetUrls = ArrayList<String>()
+        if (embedArr != null) {
+            for (i in 0 until embedArr.length()) {
+                val u = embedArr.optString(i).trim()
+                if (VideoExtractor.isUsefulMediaUrl(u)) targetUrls.add(u)
+            }
+        }
+        if (linkArr != null && targetUrls.size < 4) {
+            for (i in 0 until linkArr.length()) {
+                val u = linkArr.optString(i).trim()
+                if (VideoExtractor.isUsefulMediaUrl(u) && targetUrls.size < 4) targetUrls.add(u)
+            }
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val allFound = ArrayList<DetectedMediaItem>(directItems)
+            if (directItems.isEmpty() && targetUrls.isNotEmpty()) {
+                for (target in targetUrls.distinct().take(4)) {
+                    val h = runCatching { java.net.URI(target).host.orEmpty() }.getOrDefault("")
+                    if (VideoExtractor.isBlockedLocalHost(h)) continue
+                    val targetCookie = runCatching {
+                        android.webkit.CookieManager.getInstance().getCookie(target)
+                    }.getOrNull().orEmpty()
+                    val deep = VideoExtractor.fetchDeepMedia(
+                        pageUrl = target,
+                        userAgent = userAgent,
+                        referer = pageUrl.ifBlank { target },
+                        cookie = targetCookie,
+                        maxEmbedDepth = 1
+                    )
+                    deep.filter { VideoExtractor.isValidPlayableMedia(it) }.forEach { allFound.add(it) }
+                }
+            }
+            if (gen == currentNavGeneration(tabId) && allFound.isNotEmpty()) {
+                val hostKey = tabHosts[tabId].orEmpty()
+                if (hostKey.isNotBlank()) {
+                    settingsStore.update { it.withVideoDetectorForHost(hostKey, true) }
+                }
+                _uiState.update { state ->
+                    if (gen != currentNavGeneration(tabId)) return@update state
+                    BrowserTabReducer.updateTab(state, tabId) { tab ->
+                        var media = tab.detectedMedia
+                        allFound.forEach { item ->
+                            stoppedMediaKeysByTab[tabId]?.remove(VideoExtractor.normalizeMediaUrlKey(item.url))
+                            media = BrowserTabReducer.mergeDetectedMedia(media, item)
+                        }
+                        tab.copy(detectedMedia = media.filter { VideoExtractor.isValidPlayableMedia(it) })
+                    }
+                }
+            }
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                onFinished(allFound.size)
+            }
+        }
+    }
+
     fun onElementPicked(selector: String, preview: String, chainSize: Int = 1, depth: Int = 0) {
         _uiState.update {
-            if (!it.elementPickerActive) {
+            if (!it.elementPickerActive && !it.videoPickerActive) {
                 it
             } else if (selector.isBlank()) {
                 it.copy(
@@ -1372,6 +1510,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     ) {
         if (expectedGeneration != null && expectedGeneration != currentNavGeneration(tabId)) return
         val pageHost = tabHosts[tabId].orEmpty()
+        if (!settingsStore.settings.value.isVideoDetectorEnabledForHost(pageHost)) return
         val sourceType = VideoExtractor.classifyMediaUrl(url, pageHost, contentType) ?: return
         val key = VideoExtractor.normalizeMediaUrlKey(url)
         if (stoppedMediaKeysByTab[tabId]?.contains(key) == true) return
@@ -1392,6 +1531,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             capturedHeaders = VideoExtractor.filterReplayableHeaders(requestHeaders),
             isPlayableInApp = !url.startsWith("blob:", ignoreCase = true) && sourceType != "Segment"
         )
+        if (!VideoExtractor.isValidPlayableMedia(item)) return
         _uiState.update { state ->
             if (expectedGeneration != null && expectedGeneration != currentNavGeneration(tabId)) return@update state
             BrowserTabReducer.updateTab(state, tabId) { tab ->
@@ -1401,6 +1541,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updateDomVideos(tabId: String, jsonArrayText: String) {
+        if (!settingsStore.settings.value.isVideoDetectorEnabledForHost(tabHosts[tabId].orEmpty())) return
         val gen = currentNavGeneration(tabId)
         val parsed = runCatching { JSONArray(jsonArrayText) }.getOrNull() ?: return
         val pageUrl = tabUrls[tabId].orEmpty()
@@ -1411,31 +1552,32 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 for (i in 0 until parsed.length()) {
                     val obj = parsed.optJSONObject(i) ?: continue
                     val u = obj.optString("url").trim()
-                    if (u.isEmpty()) continue
-                    val isBlob = u.startsWith("blob:", ignoreCase = true)
-                    if (!isBlob && !VideoExtractor.isUsefulMediaUrl(u)) continue
+                    if (u.isEmpty() || !VideoExtractor.isUsefulMediaUrl(u)) continue
                     val key = VideoExtractor.normalizeMediaUrlKey(u)
                     if (stoppedMediaKeysByTab[tabId]?.contains(key) == true) continue
                     val item = DetectedMediaItem(
                         url = u,
                         title = obj.optString("title").ifBlank { tab.title.ifBlank { "Page Video" } },
-                        sourceType = if (isBlob) "Playing Video" else (VideoExtractor.classifyMediaUrl(u, tabHosts[tabId].orEmpty()) ?: "Page Video"),
+                        sourceType = VideoExtractor.classifyMediaUrl(u, tabHosts[tabId].orEmpty()) ?: "Page Video",
                         pageUrl = obj.optString("pageUrl").ifBlank { pageUrl },
                         domIndex = obj.optInt("domIndex", -1),
                         resolution = obj.optString("resolution"),
                         durationSec = obj.optInt("durationSec", 0),
                         thumbnailUrl = obj.optString("thumbnailUrl"),
                         isPaused = obj.optBoolean("isPaused", false),
-                        isPlayableInApp = !isBlob
+                        isPlayableInApp = true
                     )
-                    media = BrowserTabReducer.mergeDetectedMedia(media, item)
+                    if (VideoExtractor.isValidPlayableMedia(item)) {
+                        media = BrowserTabReducer.mergeDetectedMedia(media, item)
+                    }
                 }
-                tab.copy(detectedMedia = media)
+                tab.copy(detectedMedia = media.filter { VideoExtractor.isValidPlayableMedia(it) })
             }
         }
     }
 
     fun addExtractedMedia(tabId: String, jsonArrayText: String) {
+        if (!settingsStore.settings.value.isVideoDetectorEnabledForHost(tabHosts[tabId].orEmpty())) return
         val gen = currentNavGeneration(tabId)
         val arr = runCatching { JSONArray(jsonArrayText) }.getOrNull() ?: return
         val pageUrl = tabUrls[tabId].orEmpty()
@@ -1460,19 +1602,23 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         thumbnailUrl = obj.optString("thumbnailUrl"),
                         isPlayableInApp = kind != "Segment"
                     )
-                    if (stoppedMediaKeysByTab[tabId]?.contains(VideoExtractor.normalizeMediaUrlKey(u)) != true) {
+                    if (VideoExtractor.isValidPlayableMedia(item) &&
+                        stoppedMediaKeysByTab[tabId]?.contains(VideoExtractor.normalizeMediaUrlKey(u)) != true
+                    ) {
                         media = BrowserTabReducer.mergeDetectedMedia(media, item)
                     }
                 }
-                tab.copy(detectedMedia = media)
+                tab.copy(detectedMedia = media.filter { VideoExtractor.isValidPlayableMedia(it) })
             }
         }
     }
 
     fun onYouTubePlayerJson(tabId: String, jsonText: String) {
+        if (!settingsStore.settings.value.isVideoDetectorEnabledForHost(tabHosts[tabId].orEmpty())) return
         val gen = currentNavGeneration(tabId)
         val pageUrl = tabUrls[tabId].orEmpty()
         val parsed = VideoExtractor.parseYouTubePlayerJson(jsonText, pageUrl)
+            .filter { VideoExtractor.isValidPlayableMedia(it) }
         if (parsed.isEmpty()) return
         _uiState.update { state ->
             if (gen != currentNavGeneration(tabId)) return@update state
@@ -1509,6 +1655,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun extractFromEmbeds(tabId: String, jsonArrayText: String, userAgent: String) {
+        if (!settingsStore.settings.value.isVideoDetectorEnabledForHost(tabHosts[tabId].orEmpty())) return
         val gen = currentNavGeneration(tabId)
         val arr = runCatching { JSONArray(jsonArrayText) }.getOrNull() ?: return
         val parentUrl = tabUrls[tabId].orEmpty()
@@ -1539,8 +1686,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 if (gen != currentNavGeneration(tabId)) return@update state
                 BrowserTabReducer.updateTab(state, tabId) { tab ->
                     var media = tab.detectedMedia
-                    found.forEach { item -> media = BrowserTabReducer.mergeDetectedMedia(media, item) }
-                    tab.copy(detectedMedia = media)
+                    found.filter { VideoExtractor.isValidPlayableMedia(it) }
+                        .forEach { item -> media = BrowserTabReducer.mergeDetectedMedia(media, item) }
+                    tab.copy(detectedMedia = media.filter { VideoExtractor.isValidPlayableMedia(it) })
                 }
             }
         }
@@ -1548,6 +1696,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun triggerDeepExtraction(tabId: String, pageUrl: String, userAgent: String, force: Boolean = false) {
         if (!pageUrl.startsWith("http", ignoreCase = true)) return
+        if (!force && !settingsStore.settings.value.isVideoDetectorEnabledForHost(tabHosts[tabId].orEmpty())) return
         val gen = currentNavGeneration(tabId)
         val cacheKey = "$gen|${userAgent.hashCode()}|$pageUrl"
         if (!force && deepExtractedKeysByTab[tabId] == cacheKey) return
@@ -1567,12 +1716,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 if (gen != currentNavGeneration(tabId)) return@update state
                 BrowserTabReducer.updateTab(state, tabId) { tab ->
                     var media = tab.detectedMedia
-                    extracted.forEach { item ->
+                    extracted.filter { VideoExtractor.isValidPlayableMedia(it) }.forEach { item ->
                         if (stoppedMediaKeysByTab[tabId]?.contains(VideoExtractor.normalizeMediaUrlKey(item.url)) != true) {
                             media = BrowserTabReducer.mergeDetectedMedia(media, item)
                         }
                     }
-                    tab.copy(detectedMedia = media)
+                    tab.copy(detectedMedia = media.filter { VideoExtractor.isValidPlayableMedia(it) })
                 }
             }
         }
