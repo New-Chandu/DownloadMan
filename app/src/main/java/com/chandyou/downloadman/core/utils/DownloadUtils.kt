@@ -437,6 +437,10 @@ object DownloadUtils {
         return tplHost.isNotEmpty() && parsedHost == tplHost && parsedPath == tplPath
     }
 
+    fun isApkFile(fileName: String?, mimeType: String?): Boolean =
+        getMimeCategory(mimeType) == MimeCategory.APK ||
+            fileName?.trim()?.endsWith(".apk", ignoreCase = true) == true
+
     fun getMimeCategory(mimeType: String?): MimeCategory {
         if (mimeType.isNullOrBlank()) return MimeCategory.OTHER
         val lower = mimeType.lowercase(Locale.ROOT)

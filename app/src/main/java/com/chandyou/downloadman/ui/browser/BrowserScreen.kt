@@ -1877,27 +1877,7 @@ fun BrowserScreen(
                                 onClick = {
                                     completedDownloadBanner = null
                                     val app = context.applicationContext as com.chandyou.downloadman.DownloadManApp
-                                    val rawUri = app.fileStorage.getFileUri(doneInfo.dirPath, doneInfo.fileName)
-                                    if (rawUri != null) {
-                                        val parsed = rawUri.toUri()
-                                        val shareUri = if (parsed.scheme == "file") {
-                                            val file = java.io.File(parsed.path.orEmpty())
-                                            androidx.core.content.FileProvider.getUriForFile(
-                                                context,
-                                                "${context.packageName}.provider",
-                                                file
-                                            )
-                                        } else {
-                                            parsed
-                                        }
-                                        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                                            setDataAndType(shareUri, doneInfo.mimeType)
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                        runCatching { context.startActivity(viewIntent) }.onFailure {
-                                            Toast.makeText(context, R.string.error_no_app_to_open, Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
+                                    com.chandyou.downloadman.ui.main.openDownloadedFile(context, app.fileStorage, doneInfo)
                                 },
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(
@@ -1907,7 +1887,12 @@ fun BrowserScreen(
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                 modifier = Modifier.height(30.dp)
                             ) {
-                                Text(stringResource(R.string.open), style = MaterialTheme.typography.labelMedium)
+                                val labelRes = if (DownloadUtils.isApkFile(doneInfo.fileName, doneInfo.mimeType)) {
+                                    R.string.view
+                                } else {
+                                    R.string.open
+                                }
+                                Text(stringResource(labelRes), style = MaterialTheme.typography.labelMedium)
                             }
                             IconButton(
                                 onClick = { completedDownloadBanner = null },

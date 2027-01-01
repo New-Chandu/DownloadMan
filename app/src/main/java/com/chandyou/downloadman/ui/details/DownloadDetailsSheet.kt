@@ -288,7 +288,11 @@ fun DownloadDetailsScreen(
         ReceiptMorphMath.formatShortDateTime(effectiveDateAdded)
     }
 
+    val isApk = remember(effectiveFileName, effectiveMime) {
+        DownloadUtils.isApkFile(effectiveFileName, effectiveMime)
+    }
     val primaryLabel = when {
+        liveCompleted && isApk -> stringResource(R.string.view)
         liveCompleted -> stringResource(R.string.open)
         isError -> stringResource(R.string.retry)
         isPausedOrStopped -> stringResource(R.string.resume)

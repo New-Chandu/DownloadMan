@@ -109,4 +109,14 @@ class DownloadUtilsTest {
         assertTrue(DownloadUtils.isSha256Hash(sha256Binary))
         assertFalse(DownloadUtils.isSha256Hash(md5Binary))
     }
+
+    @Test
+    fun isApkFile_detectsByMimeAndExtension() {
+        assertTrue(DownloadUtils.isApkFile("app.apk", "application/octet-stream"))
+        assertTrue(DownloadUtils.isApkFile("app.APK ", null))
+        assertTrue(DownloadUtils.isApkFile("installer.bin", "application/vnd.android.package-archive"))
+        assertFalse(DownloadUtils.isApkFile("archive.zip", "application/zip"))
+        assertFalse(DownloadUtils.isApkFile("movie.mp4", "video/mp4"))
+        assertFalse(DownloadUtils.isApkFile("notes.txt", "text/plain"))
+    }
 }

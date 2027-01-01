@@ -1,19 +1,26 @@
 package com.chandyou.downloadman.ui.main
 
 import android.app.Application
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.chandyou.downloadman.DownloadManApp
+import com.chandyou.downloadman.R
 import com.chandyou.downloadman.core.model.DownloadInfo
 import com.chandyou.downloadman.core.model.DownloadPiece
 import com.chandyou.downloadman.core.model.InfoAndPieces
 import com.chandyou.downloadman.core.model.StatusCode
+import com.chandyou.downloadman.core.system.DownloadFileStorage
+import com.chandyou.downloadman.core.utils.DownloadUtils
 import com.chandyou.downloadman.service.DownloadService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -329,21 +336,11 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun createOpenIntent(info: DownloadInfo): Intent? {
-        val fileUriStr = storage.getFileUri(info.dirPath, info.fileName) ?: return null
-        val uri = fileUriStr.toUri()
-        val contentUri: Uri = if (uri.scheme == "file") {
-            val file = File(uri.path ?: return null)
-            runCatching {
-                FileProvider.getUriForFile(app, "${app.packageName}.provider", file)
-            }.getOrNull() ?: return null
-        } else {
-            uri
-        }
-        return Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(contentUri, info.mimeType)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
+    fun createOpenIntent(info: DownloadInfo): Intent? =
+        buildOpenDownloadIntent(app, storage, info)
+
+    fun openDownload(context: Context, info: DownloadInfo) {
+        openDownloadedFile(context, storage, info)
     }
 
     fun createShareFilesIntent(items: List<DownloadInfo>): Intent? {
@@ -389,5 +386,102 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         private const val CACHE_PREFS_NAME = "downloadman_downloads_cache"
         private const val KEY_SNAPSHOT_JSON = "recent_snapshot_v1"
         private const val MAX_CACHED_ITEMS = 40
+    }
+}
+
+internal fun buildOpenDownloadIntent(
+    context: Context,
+    storage: DownloadFileStorage,
+    info: DownloadInfo
+): Intent? {
+    val fileUriStr = storage.getFileUri(info.dirPath, info.fileName) ?: return null
+    if (DownloadUtils.isApkFile(info.fileName, info.mimeType)) {
+        return buildOpenLocationIntents(info.dirPath).firstOrNull()
+    }
+    val uri = fileUriStr.toUri()
+    val contentUri: Uri = if (uri.scheme == "file") {
+        val file = File(uri.path ?: return null)
+        runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+        }.getOrNull() ?: return null
+    } else {
+        uri
+    }
+    return Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(contentUri, info.mimeType)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+}
+
+private fun buildOpenLocationIntents(dirPath: String): List<Intent> {
+    val candidates = mutableListOf<Intent>()
+    val parsedDir = dirPath.toUri()
+    if (parsedDir.scheme == "content") {
+        runCatching {
+            val treeDocId = DocumentsContract.getTreeDocumentId(parsedDir)
+            val docUri = DocumentsContract.buildDocumentUriUsingTree(parsedDir, treeDocId)
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }.getOrNull()?.let { candidates.add(it) }
+    } else {
+        val localDir = if (parsedDir.scheme == "file") {
+            parsedDir.path?.let(::File)
+        } else {
+            File(dirPath)
+        }
+        val rootPath = runCatching { Environment.getExternalStorageDirectory().canonicalPath }.getOrNull()
+        val targetPath = localDir?.let { runCatching { it.canonicalPath }.getOrNull() }
+        if (rootPath != null && targetPath != null && targetPath.startsWith(rootPath)) {
+            val relPath = targetPath.removePrefix(rootPath).trimStart('/')
+            if (relPath.isNotEmpty() && !relPath.startsWith("Android/data", ignoreCase = true)) {
+                val docUri = DocumentsContract.buildDocumentUri(
+                    "com.android.externalstorage.documents",
+                    "primary:$relPath"
+                )
+                candidates.add(
+                    Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+            }
+        }
+    }
+    candidates.add(
+        Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    )
+    return candidates
+}
+
+internal fun openDownloadedFile(
+    context: Context,
+    storage: DownloadFileStorage,
+    info: DownloadInfo
+) {
+    val fileUriStr = storage.getFileUri(info.dirPath, info.fileName)
+    if (fileUriStr == null) {
+        Toast.makeText(context, R.string.error_file_not_found, Toast.LENGTH_SHORT).show()
+        return
+    }
+    if (DownloadUtils.isApkFile(info.fileName, info.mimeType)) {
+        val opened = buildOpenLocationIntents(info.dirPath).any { intent ->
+            runCatching { context.startActivity(intent) }.isSuccess
+        }
+        if (!opened) {
+            Toast.makeText(context, R.string.error_no_app_to_open, Toast.LENGTH_SHORT).show()
+        }
+        return
+    }
+    val intent = buildOpenDownloadIntent(context, storage, info)
+    if (intent == null) {
+        Toast.makeText(context, R.string.error_file_not_found, Toast.LENGTH_SHORT).show()
+        return
+    }
+    runCatching { context.startActivity(intent) }.onFailure {
+        Toast.makeText(context, R.string.error_no_app_to_open, Toast.LENGTH_SHORT).show()
     }
 }

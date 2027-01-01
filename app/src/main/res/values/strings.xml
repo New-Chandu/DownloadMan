@@ -21,6 +21,7 @@
   <string name="stop">Stop</string>
   <string name="retry">Retry</string>
   <string name="open">Open</string>
+  <string name="view">View</string>
   <string name="share_url">Share URL</string>
   <string name="delete">Delete</string>
   <string name="more_options">More options</string>

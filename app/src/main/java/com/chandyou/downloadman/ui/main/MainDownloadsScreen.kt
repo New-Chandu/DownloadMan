@@ -2926,14 +2926,7 @@ private fun shareDownloadedFiles(
 }
 
 private fun openFinishedDownload(context: Context, viewModel: DownloadsViewModel, info: DownloadInfo) {
-    val intent = viewModel.createOpenIntent(info)
-    if (intent == null) {
-        Toast.makeText(context, R.string.error_file_not_found, Toast.LENGTH_SHORT).show()
-        return
-    }
-    runCatching { context.startActivity(intent) }.onFailure {
-        Toast.makeText(context, R.string.error_no_app_to_open, Toast.LENGTH_SHORT).show()
-    }
+    viewModel.openDownload(context, info)
 }
 
 private fun formatStatusLine(context: Context, item: InfoAndPieces): String {
