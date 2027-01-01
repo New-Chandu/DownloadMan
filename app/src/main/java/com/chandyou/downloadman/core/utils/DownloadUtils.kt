@@ -43,7 +43,7 @@ object DownloadUtils {
     private val MD5_REGEX = Regex("^[A-Fa-f0-9]{32}$")
     private val SHA256_REGEX = Regex("^[A-Fa-f0-9]{64}$")
 
-    private const val CONTENT_DISPOSITION_TYPE = "(inline|attachment)\\s*;"
+    private const val CONTENT_DISPOSITION_TYPE = "(inline|attachment)\\s*;(?:[^;]*;)*?"
     private const val CONTENT_DISPOSITION_FILENAME_ASTERISK =
         "\\s*filename\\*\\s*=\\s*(utf-8|iso-8859-1|windows-1251)'[^']*'([^;\\s]*)"
 
@@ -228,10 +228,18 @@ object DownloadUtils {
             }
         } else {
             val cleanExt = originExtension.substring(1)
-            if (mimeType != null) {
+            val isGenericMime = mimeType == null ||
+                mimeType.equals("application/octet-stream", ignoreCase = true) ||
+                mimeType.equals("binary/octet-stream", ignoreCase = true)
+            if (!isGenericMime) {
                 val typeFromExt = mimeFromExtension(cleanExt)
-                if (typeFromExt != null && !typeFromExt.equals(mimeType, ignoreCase = true)) {
-                    extension = extensionFromMime(mimeType)
+                val candidateExt = extensionFromMime(mimeType)
+                if (typeFromExt != null &&
+                    !typeFromExt.equals(mimeType, ignoreCase = true) &&
+                    candidateExt != null &&
+                    !candidateExt.equals("bin", ignoreCase = true)
+                ) {
+                    extension = candidateExt
                 }
             }
             if (extension == null) extension = cleanExt

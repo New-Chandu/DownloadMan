@@ -61,7 +61,8 @@ data class AppSettings(
     val replaceDuplicateDownloads: Boolean = false,
     val maxActiveDownloads: Int = 3,
     val maxRetries: Int = 5,
-    val lastNumPieces: Int = 1,
+    val maxThreads: Int = 16,
+    val lastNumPieces: Int = 8,
     val lastRetryOnError: Boolean = true,
     val lastReplaceExisting: Boolean = false,
     val lastUncompressArchive: Boolean = false,
@@ -332,11 +333,13 @@ data class AppSettings(
         } else {
             rawSearchEngine
         }
+        val safeMaxThreads = if (maxThreads in VALID_MAX_THREADS) maxThreads else 16
         return copy(
             customBatteryControlValue = customBatteryControlValue.coerceIn(10, 80),
             maxActiveDownloads = maxActiveDownloads.coerceIn(1, 10),
             maxRetries = maxRetries.coerceIn(0, 20),
-            lastNumPieces = lastNumPieces.coerceIn(1, 16),
+            maxThreads = safeMaxThreads,
+            lastNumPieces = lastNumPieces.coerceIn(1, safeMaxThreads),
             speedLimitKbps = speedLimitKbps.coerceAtLeast(0),
             timeoutSeconds = timeoutSeconds.coerceIn(5, 120),
             browserStartPage = browserStartPage.trim().ifBlank { DEFAULT_START_PAGE },
@@ -386,7 +389,8 @@ data class AppSettings(
             0xFF8B5CF6.toInt()
         )
         const val DEFAULT_START_PAGE = "about:blank"
-        const val SEARCH_TEMPLATE = "https://duckduckgo.com/?q={searchTerms}"
+        const val SEARCH_TEMPLATE = "https://search.brave.com/search?q={searchTerms}"
+        val VALID_MAX_THREADS = listOf(16, 32, 64, 128)
         val VALID_LOCK_TIMEOUTS_MS = listOf(0L, 60_000L, 300_000L, 600_000L, 900_000L)
         val START_PAGE_BG_COLORS = listOf(
             0, // Theme default
@@ -454,7 +458,8 @@ class SettingsStore(context: Context) {
             replaceDuplicateDownloads = prefs.getBoolean(KEY_REPLACE_DUP, false),
             maxActiveDownloads = prefs.getInt(KEY_MAX_ACTIVE, 3),
             maxRetries = prefs.getInt(KEY_MAX_RETRIES, 5),
-            lastNumPieces = prefs.getInt(KEY_LAST_NUM_PIECES, 1),
+            maxThreads = prefs.getInt(KEY_MAX_THREADS, 16),
+            lastNumPieces = prefs.getInt(KEY_LAST_NUM_PIECES, 8),
             lastRetryOnError = prefs.getBoolean(KEY_LAST_RETRY, prefs.getBoolean(KEY_RETRY, true)),
             lastReplaceExisting = prefs.getBoolean(KEY_LAST_REPLACE, prefs.getBoolean(KEY_REPLACE_DUP, false)),
             lastUncompressArchive = prefs.getBoolean(KEY_LAST_UNCOMPRESS, false),
@@ -571,6 +576,7 @@ class SettingsStore(context: Context) {
             if (prev.replaceDuplicateDownloads != next.replaceDuplicateDownloads) putBoolean(KEY_REPLACE_DUP, next.replaceDuplicateDownloads)
             if (prev.maxActiveDownloads != next.maxActiveDownloads) putInt(KEY_MAX_ACTIVE, next.maxActiveDownloads)
             if (prev.maxRetries != next.maxRetries) putInt(KEY_MAX_RETRIES, next.maxRetries)
+            if (prev.maxThreads != next.maxThreads) putInt(KEY_MAX_THREADS, next.maxThreads)
             if (prev.lastNumPieces != next.lastNumPieces) putInt(KEY_LAST_NUM_PIECES, next.lastNumPieces)
             if (prev.lastRetryOnError != next.lastRetryOnError) putBoolean(KEY_LAST_RETRY, next.lastRetryOnError)
             if (prev.lastReplaceExisting != next.lastReplaceExisting) putBoolean(KEY_LAST_REPLACE, next.lastReplaceExisting)
@@ -802,6 +808,7 @@ class SettingsStore(context: Context) {
         private const val KEY_LAST_RETRY = "last_retry_on_error"
         private const val KEY_LAST_REPLACE = "last_replace_existing"
         private const val KEY_LAST_UNCOMPRESS = "last_uncompress_archive"
+        private const val KEY_MAX_THREADS = "max_threads"
         private const val KEY_LAST_UNMETERED = "last_unmetered_only"
         private const val KEY_LAST_DIR = "last_download_dir"
         private const val KEY_SPEED_LIMIT = "speed_limit_kbps"

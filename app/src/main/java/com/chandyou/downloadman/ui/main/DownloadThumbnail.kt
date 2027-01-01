@@ -56,7 +56,8 @@ internal fun DownloadItemIcon(
     showThumbnails: Boolean,
     allowThumbnail: Boolean,
     slotSize: Dp = 34.dp,
-    iconSize: Dp = 28.dp
+    iconSize: Dp = 28.dp,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val category = DownloadUtils.getMimeCategory(info.mimeType)
@@ -81,7 +82,7 @@ internal fun DownloadItemIcon(
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.size(slotSize)
+        modifier = modifier.size(slotSize)
     ) {
         if (thumbnail != null) {
             Image(

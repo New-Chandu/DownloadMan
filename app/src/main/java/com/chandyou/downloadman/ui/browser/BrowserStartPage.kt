@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -168,6 +169,7 @@ fun BrowserStartPage(
     var pendingIconPickCallback by remember { mutableStateOf<((String) -> Unit)?>(null) }
     var pendingIconPickKey by remember { mutableStateOf("custom") }
     var clipboardUrl by remember { mutableStateOf<String?>(null) }
+    var clipboardText by remember { mutableStateOf<String?>(null) }
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val callback = pendingIconPickCallback
@@ -186,6 +188,7 @@ fun BrowserStartPage(
     LaunchedEffect(showClipboard) {
         if (!showClipboard) {
             clipboardUrl = null
+            clipboardText = null
             return@LaunchedEffect
         }
         val raw = runCatching {
@@ -193,8 +196,14 @@ fun BrowserStartPage(
                 ?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
         }.getOrDefault("")
         val extracted = DownloadUtils.extractPastedBrowserTarget(raw)
-        clipboardUrl = extracted?.takeIf {
+        val urlMatch = extracted?.takeIf {
             it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
+        }
+        clipboardUrl = urlMatch
+        clipboardText = if (urlMatch == null && raw.isNotBlank()) {
+            raw.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(180)
+        } else {
+            null
         }
     }
 
@@ -474,7 +483,7 @@ fun BrowserStartPage(
             }
         }
 
-        // Copied downloadable link card pinned right above search engine selector (monochrome)
+        // Clipboard card pinned right above search engine selector (link -> Open/Download, text -> Search)
         if (showClipboard && clipboardUrl != null) {
             val link = clipboardUrl!!
             Surface(
@@ -551,9 +560,52 @@ fun BrowserStartPage(
                     }
                 }
             }
+        } else if (showClipboard && clipboardText != null) {
+            val queryText = clipboardText!!
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = cardColor,
+                border = BorderStroke(0.8.dp, cardBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 8.dp)
+                    .bounceClickable(shape = RoundedCornerShape(16.dp)) {
+                        onNavigate(queryText)
+                    }
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = secondaryText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.clipboard_search_label),
+                            fontSize = (12f * scale).sp,
+                            color = secondaryText,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = queryText,
+                            fontSize = (13.5f * scale).sp,
+                            color = primaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
 
-        // Centered subtle search engine selector ("Google ⌄") pinned directly above the dock pill
+        // Centered subtle search engine selector ("Brave Search ⌄") pinned directly above the dock pill
         if (showEngines) {
             Box(
                 contentAlignment = Alignment.Center,

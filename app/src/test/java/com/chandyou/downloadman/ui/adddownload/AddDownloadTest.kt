@@ -62,7 +62,9 @@ class AddDownloadTest {
         assertEquals(1, clampPieceCount(8, 1024L, partialSupport = false))
         assertEquals(1, clampPieceCount(8, -1L, partialSupport = true))
         assertEquals(3, clampPieceCount(8, 3L, partialSupport = true))
-        assertEquals(16, DownloadInfo.MAX_PIECES)
+        assertEquals(128, DownloadInfo.MAX_PIECES)
+        assertEquals(16, clampPieceCount(999, 1_000_000L, partialSupport = true, maxThreads = 16))
+        assertEquals(64, clampPieceCount(999, 1_000_000L, partialSupport = true, maxThreads = 64))
         assertEquals(DownloadInfo.MAX_PIECES, clampPieceCount(999, 1_000_000L, partialSupport = true))
         assertEquals(6, clampPieceCount(6, 1024L, partialSupport = true))
     }

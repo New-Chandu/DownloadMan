@@ -3097,13 +3097,29 @@ private fun createPooledWebView(
             }.getOrDefault(false)
         }
     }
-    setDownloadListener { url, userAgent, _, _, _ ->
+    setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
         val lower = url.lowercase()
         if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            val app = ctx.applicationContext as com.chandyou.downloadman.DownloadManApp
+            val cleanMime = mimetype?.takeIf {
+                it.isNotBlank() && !it.equals("application/octet-stream", ignoreCase = true)
+            }
+            val guessedName = runCatching {
+                DownloadUtils.getHttpFileName(
+                    storage = app.fileStorage,
+                    decodedUrl = url,
+                    contentDisposition = contentDisposition?.takeIf { it.isNotBlank() },
+                    contentLocation = null,
+                    mimeType = cleanMime
+                )
+            }.getOrNull()?.takeUnless {
+                it.equals("downloadfile.bin", ignoreCase = true) || it.equals("downloadfile", ignoreCase = true)
+            }.orEmpty()
             viewModel.onDownloadRequested(
                 url = url,
                 referer = this.url.orEmpty(),
-                userAgent = userAgent.ifBlank { settings.userAgentString }
+                userAgent = userAgent.ifBlank { settings.userAgentString },
+                suggestedFileName = guessedName
             )
         }
     }

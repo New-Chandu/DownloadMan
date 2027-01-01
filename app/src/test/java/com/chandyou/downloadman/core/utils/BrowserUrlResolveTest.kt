@@ -31,7 +31,7 @@ class BrowserUrlResolveTest {
             DownloadUtils.resolveBrowserInput("javascript://%0aalert(1)", AppSettings.SEARCH_TEMPLATE)
         )
         assertEquals(
-            "https://duckduckgo.com/?q=kotlin+coroutines+flow",
+            "https://search.brave.com/search?q=kotlin+coroutines+flow",
             DownloadUtils.resolveBrowserInput("kotlin coroutines flow", AppSettings.SEARCH_TEMPLATE)
         )
     }

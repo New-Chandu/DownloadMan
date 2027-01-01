@@ -233,6 +233,7 @@ fun SettingsScreen(
         onCategoryTitleChange(if (activeCategory != null) resolvedTitle else null)
     }
 
+    var pendingHighThreads by remember { mutableStateOf<Int?>(null) }
     val dirPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             storage.takePersistableTreePermission(uri)
@@ -598,6 +599,35 @@ fun SettingsScreen(
                 }
 
                 SettingsCategory.DOWNLOADING_LIMITS -> {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.max_threads),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            ModernSegmentedSelector(
+                                options = AppSettings.VALID_MAX_THREADS.map { it to it.toString() },
+                                selected = settings.maxThreads,
+                                onSelect = { chosen ->
+                                    if (chosen > 16) {
+                                        pendingHighThreads = chosen
+                                    } else {
+                                        app.settingsStore.update {
+                                            it.copy(
+                                                maxThreads = chosen,
+                                                lastNumPieces = it.lastNumPieces.coerceIn(1, chosen)
+                                            )
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                        SettingsHairlineDivider()
                         SettingsSegmentedBarRow(
                             label = stringResource(R.string.max_active_downloads),
                             valueText = "${settings.maxActiveDownloads}",
@@ -1113,8 +1143,8 @@ fun SettingsScreen(
                 SettingsCategory.ABOUT -> {
                     val versionName = remember(context) {
                         runCatching {
-                            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "v0.1.0"
-                        }.getOrDefault("v0.1.0")
+                            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "v0.2.0"
+                        }.getOrDefault("v0.2.0")
                     }
                     Row(
                         modifier = Modifier
@@ -1618,6 +1648,29 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { numericDialogKind = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+
+    pendingHighThreads?.let { chosen ->
+        AlertDialog(
+            onDismissRequest = { pendingHighThreads = null },
+            title = { Text(stringResource(R.string.high_threads_warning_title)) },
+            text = { Text(stringResource(R.string.high_threads_warning_message, chosen)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        app.settingsStore.update { it.copy(maxThreads = chosen) }
+                        pendingHighThreads = null
+                    }
+                ) {
+                    Text(stringResource(R.string.use_anyway))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingHighThreads = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             }

@@ -296,6 +296,8 @@ class AdblockEngineTest {
             lastNumPieces = 99
         ).normalized()
         assertEquals(16, settings.lastNumPieces)
+        assertEquals(64, settings.copy(maxThreads = 64, lastNumPieces = 99).normalized().lastNumPieces)
+        assertEquals(128, settings.copy(maxThreads = 128, lastNumPieces = 999).normalized().lastNumPieces)
         assertTrue(settings.isPopupBlockedForHost("www.popups.bad"))
         assertFalse(settings.isPopupBlockedForHost("safe.good"))
         assertTrue(settings.isTimerSkipperEnabledForHost("www.slow.dl"))

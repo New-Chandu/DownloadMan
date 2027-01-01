@@ -80,7 +80,7 @@ data class DownloadInfo(
 
     companion object {
         const val MIN_PIECES = 1
-        const val MAX_PIECES = 16
+        const val MAX_PIECES = 128
         const val MIN_RETRY_AFTER_SEC = 30L
         const val MAX_RETRY_AFTER_SEC = 24L * 60L * 60L
         const val HEADER_AUDIO_URL = "__DM_AUDIO_URL__"

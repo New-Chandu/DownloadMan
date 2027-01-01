@@ -42,8 +42,8 @@ data class AddDownloadUiState(
     val extraHeaders: Map<String, String> = emptyMap(),
     val audioUrl: String = "",
     val userAgent: String = DefaultUserAgents.list.first().userAgent,
-    val numPieces: Int = DownloadInfo.MIN_PIECES,
-    val maxPieces: Int = DownloadInfo.MAX_PIECES,
+    val numPieces: Int = 8,
+    val maxPieces: Int = 16,
     val totalBytes: Long = -1L,
     val partialSupport: Boolean = true,
     val mimeType: String = "application/octet-stream",
@@ -92,9 +92,15 @@ fun validateAndNormalizeAddInput(
     return normalized to null
 }
 
-fun clampPieceCount(requestedPieces: Int, totalBytes: Long, partialSupport: Boolean): Int {
+fun clampPieceCount(
+    requestedPieces: Int,
+    totalBytes: Long,
+    partialSupport: Boolean,
+    maxThreads: Int = DownloadInfo.MAX_PIECES
+): Int {
     if (!partialSupport || totalBytes <= 0L) return DownloadInfo.MIN_PIECES
-    val maxForSize = totalBytes.coerceAtMost(DownloadInfo.MAX_PIECES.toLong()).toInt()
+    val cap = maxThreads.coerceIn(DownloadInfo.MIN_PIECES, DownloadInfo.MAX_PIECES)
+    val maxForSize = totalBytes.coerceAtMost(cap.toLong()).toInt()
     return requestedPieces.coerceIn(DownloadInfo.MIN_PIECES, maxForSize)
 }
 
@@ -141,6 +147,7 @@ class AddDownloadViewModel(application: Application) : AndroidViewModel(applicat
         autoFetchJob?.cancel()
         lastAutoFetchedUrl = initialUrl?.trim()?.takeIf { it.isNotEmpty() }
         val settings = app.settingsStore.settings.value
+        val maxThreadsCap = settings.maxThreads.coerceIn(DownloadInfo.MIN_PIECES, DownloadInfo.MAX_PIECES)
         val fallbackDir = settings.lastDownloadDir
             .ifBlank { settings.defaultSaveDir }
             .ifBlank { storage.getDefaultDownloadDirUri() }
@@ -156,7 +163,8 @@ class AddDownloadViewModel(application: Application) : AndroidViewModel(applicat
                 userAgent = seed.userAgent?.takeIf { it.isNotBlank() }
                     ?: userAgents.value.firstOrNull()?.userAgent
                     ?: DefaultUserAgents.list.first().userAgent,
-                numPieces = seed.numPieces.coerceIn(DownloadInfo.MIN_PIECES, DownloadInfo.MAX_PIECES),
+                numPieces = seed.numPieces.coerceIn(DownloadInfo.MIN_PIECES, maxThreadsCap),
+                maxPieces = maxThreadsCap,
                 checksum = seed.checksum.orEmpty(),
                 unmeteredOnly = seed.unmeteredConnectionsOnly,
                 retry = seed.retry,
@@ -208,7 +216,8 @@ class AddDownloadViewModel(application: Application) : AndroidViewModel(applicat
             referer = initialReferer.orEmpty(),
             extraHeaders = cleanHeaders,
             audioUrl = cleanAudioUrl,
-            numPieces = settings.lastNumPieces.coerceIn(DownloadInfo.MIN_PIECES, DownloadInfo.MAX_PIECES),
+            numPieces = settings.lastNumPieces.coerceIn(DownloadInfo.MIN_PIECES, maxThreadsCap),
+            maxPieces = maxThreadsCap,
             unmeteredOnly = settings.lastUnmeteredOnly,
             retry = settings.lastRetryOnError,
             replaceFile = settings.lastReplaceExisting,
@@ -267,12 +276,13 @@ class AddDownloadViewModel(application: Application) : AndroidViewModel(applicat
 
     fun updateNumPieces(value: Int) {
         val current = _uiState.value
+        val cap = app.settingsStore.settings.value.maxThreads.coerceIn(DownloadInfo.MIN_PIECES, DownloadInfo.MAX_PIECES)
         val clamped = if (current.totalBytes < 0L && current.partialSupport) {
-            value.coerceIn(DownloadInfo.MIN_PIECES, DownloadInfo.MAX_PIECES)
+            value.coerceIn(DownloadInfo.MIN_PIECES, cap)
         } else {
-            clampPieceCount(value, current.totalBytes, current.partialSupport)
+            clampPieceCount(value, current.totalBytes, current.partialSupport, maxThreads = cap)
         }
-        _uiState.value = current.copy(numPieces = clamped)
+        _uiState.value = current.copy(numPieces = clamped, maxPieces = cap)
         if (current.partialSupport && current.totalBytes != 0L) {
             app.settingsStore.update { it.copy(lastNumPieces = clamped) }
         }
@@ -379,8 +389,9 @@ class AddDownloadViewModel(application: Application) : AndroidViewModel(applicat
             result.onSuccess { probed ->
                 val latest = _uiState.value
                 val nextFileName = latest.fileName.ifBlank { probed.fileName }
+                val cap = app.settingsStore.settings.value.maxThreads.coerceIn(DownloadInfo.MIN_PIECES, DownloadInfo.MAX_PIECES)
                 val nextMax = if (probed.totalBytes > 0L) {
-                    probed.totalBytes.coerceAtMost(DownloadInfo.MAX_PIECES.toLong()).toInt()
+                    probed.totalBytes.coerceAtMost(cap.toLong()).toInt()
                 } else {
                     DownloadInfo.MIN_PIECES
                 }
@@ -396,7 +407,7 @@ class AddDownloadViewModel(application: Application) : AndroidViewModel(applicat
                     eTag = probed.eTag,
                     referer = probed.referer ?: latest.referer,
                     maxPieces = nextMax,
-                    numPieces = clampPieceCount(latest.numPieces, probed.totalBytes, probed.partialSupport),
+                    numPieces = clampPieceCount(latest.numPieces, probed.totalBytes, probed.partialSupport, maxThreads = cap),
                     fetchStatus = FetchStatus.FETCHED,
                     fetchError = null
                 )
@@ -473,7 +484,8 @@ class AddDownloadViewModel(application: Application) : AndroidViewModel(applicat
                 resolvedName = storage.makeUniqueFilename(state.dirPath, resolvedName)
             }
 
-            val safePieces = clampPieceCount(state.numPieces, state.totalBytes, state.partialSupport)
+            val cap = app.settingsStore.settings.value.maxThreads.coerceIn(DownloadInfo.MIN_PIECES, DownloadInfo.MAX_PIECES)
+            val safePieces = clampPieceCount(state.numPieces, state.totalBytes, state.partialSupport, maxThreads = cap)
             if (state.partialSupport && state.totalBytes > 0L) {
                 app.settingsStore.update { it.copy(lastNumPieces = safePieces) }
             }

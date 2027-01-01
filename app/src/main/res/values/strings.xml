@@ -321,7 +321,12 @@
   <string name="move_down">Move down</string>
   <string name="customize_start_page">Customize Start Page</string>
   <string name="done">Done</string>
-  <string name="copied_downloadable_link">Copied downloadable link</string>
+  <string name="copied_downloadable_link">Link in clipboard</string>
+  <string name="clipboard_search_label">Search clipboard</string>
+  <string name="max_threads">Max threads</string>
+  <string name="high_threads_warning_title">Use more than 16 threads?</string>
+  <string name="high_threads_warning_message">Using %1$d threads can cause servers to throttle or drop connections, fail chunks, and use more CPU, RAM, and battery.</string>
+  <string name="use_anyway">Use anyway</string>
   <string name="see_all">See all</string>
   <string name="clipboard_link_prompt">Clipboard link prompt</string>
   <string name="favorites_grid">Favorites grid</string>

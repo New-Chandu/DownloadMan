@@ -28,10 +28,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -56,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chandyou.downloadman.DownloadManApp
 import com.chandyou.downloadman.R
+import com.chandyou.downloadman.core.settings.AppSettings
 import com.chandyou.downloadman.core.settings.ThemeMode
 import com.chandyou.downloadman.ui.components.ModernSwitch
 import com.chandyou.downloadman.ui.components.bounceClickable
@@ -155,6 +158,7 @@ fun StackedSheetOnboardingScreen(
     val sheetTwoOffset = remember { Animatable(1f) }
     val sheetThreeOffset = remember { Animatable(1f) }
     var isDismissing by remember { mutableStateOf(false) }
+    var pendingHighThreads by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(Unit) {
         launch {
@@ -426,6 +430,68 @@ fun StackedSheetOnboardingScreen(
 
                     Spacer(modifier = Modifier.height(20.dp))
 
+                    // Max threads section (16 / 32 / 64 / 128)
+                    SetupSectionLabel(
+                        text = stringResource(R.string.max_threads),
+                        color = mutedText,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = cardColor,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(4.dp),
+                        ) {
+                            AppSettings.VALID_MAX_THREADS.forEach { count ->
+                                val selected = settings.maxThreads == count
+                                val segBg by animateColorAsState(
+                                    targetValue = if (selected) dockBg else Color.Transparent,
+                                    animationSpec = tween(200),
+                                    label = "onbThreadsBg_$count"
+                                )
+                                val segFg by animateColorAsState(
+                                    targetValue = if (selected) dockFg else mutedText,
+                                    animationSpec = tween(200),
+                                    label = "onbThreadsFg_$count"
+                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(CircleShape)
+                                        .background(segBg)
+                                        .clickable {
+                                            if (count > 16) {
+                                                pendingHighThreads = count
+                                            } else {
+                                                app.settingsStore.update {
+                                                    it.copy(
+                                                        maxThreads = count,
+                                                        lastNumPieces = it.lastNumPieces.coerceIn(1, count)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        .padding(vertical = 10.dp, horizontal = 8.dp),
+                                ) {
+                                    Text(
+                                        text = count.toString(),
+                                        fontSize = 14.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = segFg,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(20.dp))
+
                     // Browser section
                     SetupSectionLabel(
                         text = stringResource(R.string.browser),
@@ -565,6 +631,32 @@ fun StackedSheetOnboardingScreen(
                 }
             }
         }
+    }
+
+    pendingHighThreads?.let { chosen ->
+        AlertDialog(
+            onDismissRequest = { pendingHighThreads = null },
+            containerColor = mainSheetColor,
+            titleContentColor = primaryText,
+            textContentColor = mutedText,
+            title = { Text(stringResource(R.string.high_threads_warning_title)) },
+            text = { Text(stringResource(R.string.high_threads_warning_message, chosen)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        app.settingsStore.update { it.copy(maxThreads = chosen) }
+                        pendingHighThreads = null
+                    }
+                ) {
+                    Text(stringResource(R.string.use_anyway), color = primaryText)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingHighThreads = null }) {
+                    Text(stringResource(R.string.cancel), color = mutedText)
+                }
+            }
+        )
     }
 }
 

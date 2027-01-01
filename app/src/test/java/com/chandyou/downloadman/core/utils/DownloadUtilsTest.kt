@@ -84,6 +84,26 @@ class DownloadUtilsTest {
 
         assertEquals("file.tar.gz", DownloadUtils.getHttpFileName(storage, "http://example.org/file.tar.gz", null, null, null))
         assertEquals("şıö.txt", DownloadUtils.getHttpFileName(storage, "http://example.org/%C5%9F%C4%B1%C3%B6.txt", null, null, null))
+        assertEquals(
+            "app-release.apk",
+            DownloadUtils.getHttpFileName(
+                storage,
+                "https://objects.githubusercontent.com/github-production-release-asset/123",
+                "attachment; size=6099827; filename=\"app-release.apk\"",
+                null,
+                "application/octet-stream"
+            )
+        )
+        assertEquals(
+            "DownloadMan.apk",
+            DownloadUtils.getHttpFileName(
+                storage,
+                "https://github.com/org/repo/releases/download/v1/DownloadMan.apk",
+                null,
+                null,
+                "application/octet-stream"
+            )
+        )
     }
 
     @Test

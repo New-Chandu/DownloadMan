@@ -143,6 +143,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -2982,15 +2983,15 @@ private fun ActiveDownloadGridTile(
         else -> R.drawable.ic_play
     }
     Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 148.dp)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 12.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Box(
             modifier = Modifier.fillMaxWidth()
         ) {
             DownloadItemIcon(
@@ -2998,14 +2999,16 @@ private fun ActiveDownloadGridTile(
                 isError = isError,
                 showThumbnails = showThumbnails,
                 allowThumbnail = !isRunningOrFetching && !isError,
-                slotSize = 40.dp,
-                iconSize = 30.dp
+                slotSize = 48.dp,
+                iconSize = 36.dp,
+                modifier = Modifier.align(Alignment.Center)
             )
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier
-                    .size(34.dp)
+                    .align(Alignment.TopEnd)
+                    .size(32.dp)
                     .bounceClickable(shape = CircleShape, onClick = onSmartAction)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -3013,7 +3016,7 @@ private fun ActiveDownloadGridTile(
                         painter = painterResource(iconRes),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
@@ -3023,14 +3026,18 @@ private fun ActiveDownloadGridTile(
             style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
-            overflow = TextOverflow.MiddleEllipsis
+            overflow = TextOverflow.MiddleEllipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
         )
         Text(
             text = formatStatusLine(context, item),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
         )
         if (isRunningOrFetching) {
             val fraction = item.progressFraction
@@ -3069,8 +3076,10 @@ private fun FinishedDownloadGridTile(
         label = "finGridBg"
     )
     Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 148.dp)
             .drawBehind { drawRect(bgColor) }
             .combinedClickable(
                 interactionSource = interactionSource,
@@ -3078,12 +3087,10 @@ private fun FinishedDownloadGridTile(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 12.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Box(
             modifier = Modifier.fillMaxWidth()
         ) {
             DownloadItemIcon(
@@ -3091,13 +3098,15 @@ private fun FinishedDownloadGridTile(
                 isError = false,
                 showThumbnails = showThumbnails,
                 allowThumbnail = true,
-                slotSize = 42.dp,
-                iconSize = 30.dp
+                slotSize = 48.dp,
+                iconSize = 36.dp,
+                modifier = Modifier.align(Alignment.Center)
             )
             if (inSelectionMode) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
+                        .align(Alignment.TopEnd)
                         .size(22.dp)
                         .clip(CircleShape)
                         .background(if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent)
@@ -3118,14 +3127,18 @@ private fun FinishedDownloadGridTile(
             style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
-            overflow = TextOverflow.MiddleEllipsis
+            overflow = TextOverflow.MiddleEllipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
         )
         Text(
             text = formatStatusLine(context, item),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

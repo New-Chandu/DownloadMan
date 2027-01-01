@@ -59,6 +59,12 @@ class SettingsValidationTest {
         assertEquals(true, prefs.browserSpoofDesktopUa)
         assertFalse(AppSettings().downloadShowThumbnails)
         assertFalse(AppSettings().downloadGridView)
+        assertEquals(8, AppSettings().lastNumPieces)
+        assertEquals(16, AppSettings().maxThreads)
+        assertEquals("https://search.brave.com/search?q={searchTerms}", AppSettings().browserSearchEngine)
+        assertEquals(16, AppSettings(maxThreads = 99).normalized().maxThreads)
+        assertEquals(32, AppSettings(maxThreads = 32, lastNumPieces = 32).normalized().lastNumPieces)
+        assertEquals(128, AppSettings(maxThreads = 128, lastNumPieces = 200).normalized().lastNumPieces)
     }
 
     @Test

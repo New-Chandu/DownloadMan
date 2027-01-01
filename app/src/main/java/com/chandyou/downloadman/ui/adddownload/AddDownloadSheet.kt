@@ -391,11 +391,11 @@ private fun AddDownloadSheetBody(
 
             Spacer(modifier = Modifier.height(if (isLandscape) 10.dp else 14.dp))
 
-            // Interactive 16-segment thread bar (tap or drag horizontally to set 1..16).
+            // Interactive 16-segment thread bar scaled across 1..state.maxPieces (16/32/64/128).
             val segmentsEnabled = state.partialSupport && state.totalBytes != 0L
             SegmentedThreadBar(
                 count = state.numPieces,
-                maxCount = DownloadInfo.MAX_PIECES,
+                maxCount = state.maxPieces.coerceAtLeast(1),
                 enabled = segmentsEnabled,
                 palette = palette,
                 onSelect = viewModel::updateNumPieces,
@@ -804,21 +804,30 @@ private fun SegmentedThreadBar(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val visualSegments = 16
     val haptics = LocalHapticFeedback.current
     var barWidthPx by remember { mutableIntStateOf(0) }
     val latestCount by rememberUpdatedState(count)
+    val latestMax by rememberUpdatedState(maxCount.coerceAtLeast(1))
     val latestEnabled by rememberUpdatedState(enabled)
     val latestOnSelect by rememberUpdatedState(onSelect)
 
     val pickIndex: (Float) -> Unit = { x ->
         if (latestEnabled && barWidthPx > 0) {
             val fraction = (x / barWidthPx.toFloat()).coerceIn(0f, 0.9999f)
-            val chosen = (floor(fraction * maxCount).toInt() + 1).coerceIn(1, maxCount)
+            val chosen = (floor(fraction * latestMax).toInt() + 1).coerceIn(1, latestMax)
             if (chosen != latestCount) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 latestOnSelect(chosen)
             }
         }
+    }
+
+    val filledSegments = if (maxCount <= visualSegments) {
+        count.coerceIn(0, visualSegments)
+    } else {
+        kotlin.math.ceil((count.toFloat() / maxCount.toFloat()) * visualSegments).toInt()
+            .coerceIn(if (count > 0) 1 else 0, visualSegments)
     }
 
     Row(
@@ -842,8 +851,8 @@ private fun SegmentedThreadBar(
                 }
             }
     ) {
-        for (i in 1..maxCount) {
-            val filled = i <= count
+        for (i in 1..visualSegments) {
+            val filled = i <= filledSegments
             val segColor by animateColorAsState(
                 targetValue = if (filled) palette.ink else palette.emptySegmentBg,
                 animationSpec = tween(durationMillis = 90),
